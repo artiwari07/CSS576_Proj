@@ -1,0 +1,14 @@
+data/corrections.db
+data/
+.venv*/
+share/
+*.zip
+.DS_Store
+__pycache__/
+*.pyc
+.env
+.streamlit/secrets.toml
+*.log
+*.keras
+*.h5
+earlier_assignment/

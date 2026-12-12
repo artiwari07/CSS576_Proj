@@ -1,0 +1,31 @@
+{
+  "model": "HistGradientBoostingClassifier",
+  "features": [
+    "body_offer_per_1k_words",
+    "has_html",
+    "html_tag_density",
+    "upper_ratio",
+    "n_urls",
+    "n_url_hosts",
+    "subject_offer_terms",
+    "url_ip_host",
+    "subject_exclaims",
+    "obfuscated_tokens"
+  ],
+  "classes": [
+    "ham",
+    "spam"
+  ],
+  "spam_score_column": 1,
+  "threshold": 0.11,
+  "score_note": "uncalibrated spam score; not a verified probability",
+  "config": {
+    "learning_rate": 0.03,
+    "max_leaf_nodes": 31,
+    "max_iter": 100,
+    "weighting": "cell"
+  },
+  "features_sha256": "56b92e1fca7da9490f21c8337d97afe4437f8bb3b7c0cf0fbeb0f15bc68159ec",
+  "splits_sha256": "921c760f6598f2009e2793796cc937197172d8f45d8dd82e6e55354fa863ae1b",
+  "sklearn_version": "1.6.1"
+}
