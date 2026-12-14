@@ -1,0 +1,3 @@
+# The model's pinned packages, plus the app's UI.
+-r ../../requirements.txt
+streamlit==1.50.0
