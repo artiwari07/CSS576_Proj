@@ -1,0 +1,11 @@
+[server]
+address = "localhost"       # only this computer can open the app
+maxUploadSize = 10          # MB per file
+fileWatcherType = "none"
+showEmailPrompt = false
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"     # hides the Deploy button
