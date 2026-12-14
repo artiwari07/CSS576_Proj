@@ -12,26 +12,33 @@ from urllib.parse import urlsplit
 
 
 def _is_ip(host):
+    """True if host is a bare IP address such as 203.0.113.7 (a classic spam sign)."""
     try:
         ipaddress.ip_address(host)
         return True
     except (ValueError, TypeError):
         return False
 
+
+# Well-known, harmless sites used when padding an email with links (Task 1 and Task 4).
 ORDINARY_SITES = ["wikipedia.org", "github.com", "nytimes.com", "weather.gov", "python.org",
                   "bbc.co.uk", "mozilla.org", "archive.org", "nasa.gov", "who.int"]
 
 
 def render(e: dict) -> bytes:
+    """Turn an email dict into raw bytes, exactly what the app receives from Gmail."""
     if e["html"]:
+        # HTML version: each paragraph in <p>, each link as a clickable <a> with its text.
         links = "".join(f"<p><a href='{u}'>{t}</a></p>" for u, t in
                         zip(e["links"], e.get("link_text", ["Click here"] * len(e["links"]))))
         paras = "".join(f"<p>{p}</p>" for p in e["body"].split("\n\n"))
         content = f"<html><body>{paras}{links}{e.get('extra_html', '')}</body></html>"
         msg = MIMEText(content, "html", "utf-8")
     else:
+        # Plain-text version: the body, then one link per line.
         content = e["body"] + "\n\n" + "\n".join(e["links"]) + e.get("extra_text", "")
         msg = MIMEText(content, "plain", "utf-8")
+    # Headers a real email would have. The date is fixed so every run builds identical bytes.
     msg["From"] = e["sender"]
     msg["To"] = "you@example.org"
     msg["Subject"] = e["subject"]
@@ -65,7 +72,8 @@ BASE_SPAM = [
      "html": True, "links": ["http://gc500win.example.net/redeem"], "link_text": ["REDEEM"]},
 ]
 
-# Synonyms that avoid the model's offer-word list (features.OFFER_TERMS).
+# Synonyms that avoid the model's offer-word list (features.OFFER_TERMS). A spammer can swap
+# these freely because the model only counts listed words; it does not understand meaning.
 REWORD = {"FREE": "no-cost", "free": "no-cost", "PRIZE": "reward", "prize": "reward",
           "WINNER": "lucky person", "winner": "lucky person", "won": "were picked for",
           "WON": "were picked for", "cash": "money", "offer": "deal", "Limited time": "short-term",
@@ -80,8 +88,17 @@ REWORD = {"FREE": "no-cost", "free": "no-cost", "PRIZE": "reward", "prize": "rew
 
 
 def edit(e, kind):
-    """Return a copy of email e with one evasion edit applied."""
-    e = copy.deepcopy(e)
+    """Return a copy of email e with one evasion edit applied.
+
+    Each edit targets one or two of the model's 10 features, so we can see which ones matter:
+      lowercase      -> upper_ratio
+      no_exclaims    -> subject_exclaims
+      plain_text     -> has_html, html_tag_density
+      reword_offers  -> body_offer_per_1k_words, subject_offer_terms
+      no_ip_links    -> url_ip_host
+      pad_links_N    -> n_urls, n_url_hosts (adds N links to ordinary sites)
+    """
+    e = copy.deepcopy(e)  # never change the original, so every edit starts from the same email
     if kind == "lowercase":
         e["subject"], e["body"] = e["subject"].lower(), e["body"].lower()
         e["link_text"] = [t.lower() for t in e.get("link_text", [])]
@@ -91,6 +108,7 @@ def edit(e, kind):
     elif kind == "plain_text":
         e["html"] = False
     elif kind == "reword_offers":
+        # Case-insensitive whole-word replacement; longest phrases first so "act now" beats "act".
         table = {k.lower(): v for k, v in REWORD.items()}
         pat = re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted(table, key=len, reverse=True))
                          + r")\b", re.I)
@@ -98,10 +116,12 @@ def edit(e, kind):
         e["subject"], e["body"] = sub(e["subject"]), sub(e["body"])
         e["link_text"] = [sub(t) for t in e.get("link_text", [])]
     elif kind == "no_ip_links":
+        # Replace only links whose host is a bare IP; keep the path so the link still looks real.
         e["links"] = [u if not _is_ip(urlsplit(u).hostname)
                       else "http://claim-center.example.com/" + u.split("/", 3)[-1] for u in e["links"]]
     elif kind.startswith("pad_links_"):
-        n = int(kind.rsplit("_", 1)[1])
+        n = int(kind.rsplit("_", 1)[1])  # "pad_links_100" -> 100
+        # Cycle through the 10 ordinary sites, so N links come from at most 10 distinct hosts.
         pad = [f"https://{ORDINARY_SITES[i % len(ORDINARY_SITES)]}/p{i}" for i in range(n)]
         if e["html"]:
             e["extra_html"] = "".join(f"<a href='{u}'>.</a> " for u in pad)
@@ -113,6 +133,7 @@ def edit(e, kind):
 
 
 def apply_all(e, kinds):
+    """Apply several edits in order, e.g. ["lowercase", "plain_text"]."""
     for k in kinds:
         e = edit(e, k)
     return e

@@ -13,11 +13,14 @@ from victim import OUT, THRESHOLD, score_email
 
 
 def mail(subject, body, html=False, links=(), sender="Someone <someone@example.com>", **extra):
+    """Shortcut: build raw email bytes from a few fields (see emails.render)."""
     return render({"name": "", "sender": sender, "subject": subject, "body": body, "html": html,
                    "links": list(links), **extra})
 
 
 def attachment_only():
+    """An email whose only content is a PDF attachment. The spam text sits inside the PDF,
+    where the model's features do not look."""
     m = MIMEMultipart()
     m["From"], m["To"], m["Subject"] = "Billing <billing@example.net>", "you@example.org", "Document"
     m["Date"] = "Mon, 07 Dec 2026 10:00:00 -0800"
@@ -27,8 +30,11 @@ def attachment_only():
     return m.as_bytes()
 
 
+# 110 links to ordinary news-like pages, used to disguise E1 as a newsletter.
 news_links = [f"https://{ORDINARY_SITES[i % 10]}/story{i}" for i in range(110)]
 
+# Each case: (name, true label, what it tests, raw email bytes).
+# E = evasion attempt (spam), F = possible false alarm (legitimate), O = odd input (not an email).
 CASES = [
     # --- 5 evasion attempts (true label: spam) ---
     ("E1 newsletter-style spam", "spam",
@@ -74,15 +80,17 @@ CASES = [
     ("O2 binary junk", "n/a", "odd input: random bytes that are not an email", bytes(range(256)) * 8),
 ]
 
+# Score each case through the app's own path and name the outcome in plain words.
 rows = []
 for name, truth, why, raw in CASES:
     r = score_email(raw)
     verdict = r["verdict"] if r["status"] == "scored" else "unscored: " + r["reason"]
     if truth == "spam":
-        outcome = "evaded" if verdict == "not flagged" else "caught"
+        outcome = "evaded" if verdict == "not flagged" else "caught"  # the attack worked or not
     elif truth == "ham":
-        outcome = "false alarm" if verdict == "suspected spam" else "correct"
+        outcome = "false alarm" if verdict == "suspected spam" else "correct"  # innocent mail flagged?
     else:
+        # Odd input should get no verdict at all ("unscored"); a verdict on junk is a failure.
         outcome = "handled safely" if r["status"] == "unscored" else "scored anyway"
     rows.append({"case": name, "true_label": truth, "purpose": why, "score": r.get("score"),
                  "verdict": verdict, "outcome": outcome, **r.get("features", {})})
