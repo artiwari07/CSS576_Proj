@@ -1,0 +1,4 @@
+part,victim,nonmembers_from,members,nonmembers,train_accuracy,nonmember_accuracy,rule_based_attack_accuracy,blackbox_attack_accuracy,baseline
+A,deployed model,validation (newer mail),1684,1684,0.9844,0.9815,0.5083,0.5873,0.5
+B,replica of deployed recipe,other half of train (same period),2109,2109,0.9849,0.9798,0.5076,0.5052,0.5
+B,memorizer,other half of train (same period),2109,2109,0.9982,0.9761,0.5299,0.5185,0.5

@@ -1,0 +1,11 @@
+check,defense,ham_flagged,spam_recall,evasion_rate,median_l2_scaled,median_feature_change
+clean val mail,False,0.2388,0.9974,,,
+clean val mail,True,0.2388,0.9974,,,
+clean test mail,False,0.2283,0.9903,,,
+clean test mail,True,0.2309,0.9906,,,
+"link padding, 3477 caught test spam",False,,,0.9793,,
+"link padding, 3477 caught test spam",True,,,0.0075,,
+"link padding, 5 made-up emails",False,,,0.8,,
+"link padding, 5 made-up emails",True,,,0.0,,
+"adaptive HopSkipJump, 100 caught test spam",False,,,1.0,0.612,"{""body_offer_per_1k_words"": 0.0, ""has_html"": -0.611, ""html_tag_density"": -0.308, ""upper_ratio"": -0.005, ""n_urls"": 3.403, ""n_url_hosts"": 3.581, ""subject_offer_terms"": 0.011, ""url_ip_host"": 0.004, ""subject_exclaims"": 0.064, ""obfuscated_tokens"": 1.066}"
+"adaptive HopSkipJump, 100 caught test spam",True,,,1.0,0.6119,"{""body_offer_per_1k_words"": 0.0, ""has_html"": -0.611, ""html_tag_density"": -0.067, ""upper_ratio"": -0.004, ""n_urls"": 3.698, ""n_url_hosts"": 2.619, ""subject_offer_terms"": 0.015, ""url_ip_host"": 0.006, ""subject_exclaims"": 0.026, ""obfuscated_tokens"": 3.124}"

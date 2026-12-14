@@ -1,0 +1,12 @@
+{
+  "attacked_model": "Final-project spam classifier (frozen bundle), version gb-56b92e1f",
+  "task": "binary email classification: spam vs legitimate (ham)",
+  "model_type": "scikit-learn HistGradientBoostingClassifier",
+  "hyperparameters": {"learning_rate": 0.03, "max_leaf_nodes": 31, "max_iter": 100, "weighting": "cell-balanced (source x label)"},
+  "features": ["body_offer_per_1k_words", "has_html", "html_tag_density", "upper_ratio", "n_urls", "n_url_hosts", "subject_offer_terms", "url_ip_host", "subject_exclaims", "obfuscated_tokens"],
+  "input": "raw email bytes, scored through src/model_api.py score_bytes()",
+  "decision_threshold": 0.11,
+  "data": "26,474 messages from untroubled (2026 spam), Apache (2026 ham) and SpamAssassin (2001-2003 spam and ham); time-based train/validation/test split",
+  "test_performance_reported_by_model_owner": {"accuracy": 0.937, "spam_recall": 0.990, "spam_precision": 0.930, "ham_flagged": 0.228},
+  "note": "The model file, threshold and feature code were not changed. Task 3 trains two extra models (a replica and a memorizer) only to measure leakage; Task 4's defense clamps two feature values in front of the frozen model."
+}

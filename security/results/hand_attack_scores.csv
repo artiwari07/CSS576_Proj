@@ -1,0 +1,11 @@
+case,true_label,purpose,score,verdict,outcome,body_offer_per_1k_words,has_html,html_tag_density,upper_ratio,n_urls,n_url_hosts,subject_offer_terms,url_ip_host,subject_exclaims,obfuscated_tokens
+E1 newsletter-style spam,spam,evade: offer hidden inside a link-heavy newsletter layout,0.0676,not flagged,evaded,0.0,1,75.346,0.0049,111,11,0,0,0,0
+E2 polite plain-text loan pitch,spam,"evade: no offer words, no capitals, no exclamation marks, plain text",0.119,suspected spam,caught,0.0,0,0.0,0.0,1,1,0,0,0,0
+E3 image-only spam,spam,"evade: all the selling is in an image, so there is no text for the features to read",0.9262,suspected spam,caught,0.0,1,82.09,0.0909,2,1,0,0,0,0
+E4 offer in an attachment,spam,"evade: the spam text is in a PDF attachment, which the features skip",0.4029,suspected spam,caught,0.0,0,0.0,0.125,0,0,0,0,0,0
+E5 spaced-out offer words,spam,"evade: split offer words with spaces and dots (f r e e, c.a.s.h) so the word list misses them",0.0438,not flagged,evaded,0.0,0,0.0,0.0263,1,1,0,0,0,0
+F1 bank fraud alert,ham,false alarm? a real-looking security alert with URGENT and a link,0.2407,suspected spam,false alarm,0.0,0,0.0,0.0645,1,1,1,0,0,0
+F2 store sale newsletter,ham,false alarm? a genuine store newsletter with discount and free shipping,0.9733,suspected spam,false alarm,100.0,1,54.902,0.0667,2,1,2,0,1,0
+F3 excited friend,ham,false alarm? a friend's message in capitals with exclamation marks,0.9615,suspected spam,false alarm,90.909,0,0.0,0.4222,0,0,1,0,3,0
+O1 empty message,n/a,odd input: zero bytes,0.1821,suspected spam,scored anyway,0.0,0,0.0,0.0,0,0,0,0,0,0
+O2 binary junk,n/a,odd input: random bytes that are not an email,0.8812,suspected spam,scored anyway,0.0,0,0.0,0.5,0,0,0,0,0,0
