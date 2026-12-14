@@ -3,6 +3,18 @@
 **Team:** Kanishka Joshi, Arni Tiwari and Ketsia
 **Who did what:** Arni did data collection, cleaning, preprocessing, model training, testing, and this README. Kanishka evaluated the security of the model. Ketsia built the IMAP application.
 
+## Run the app
+
+You need Python 3.9 to 3.12. From the project root:
+
+```bash
+./run.sh
+```
+
+The first run installs the packages, then the app opens in your browser. You can try it with the sample emails without signing in. To check your own Gmail you need an app password. Full instructions, including Windows, are in [src/app/README.md](src/app/README.md).
+
+All the app's code is in `src/app/`. `src/app.py` and `src/app_core.py` are an earlier prototype: don't run them.
+
 ## What is in this bundle
 
 - `models/spam_gb.joblib`: the trained gradient boosting model
@@ -10,12 +22,15 @@
 - `models/ham_reference.json`: 95th percentiles of legitimate training mail, used only for the "unusual" note
 - `src/model_api.py`: the scoring interface. Use it to score every message.
 - `src/features.py`: feature extraction, called by `model_api.py`
-- `requirements.txt`: exact package versions
+- `requirements.txt`: exact package versions for the model
+- `src/app/`: the spam check app, and `run.sh` to start it
 - `SHA256SUMS.txt`: checksums for every file
 
 The training data (`data/`) is not included. It contains raw email.
 
-## Setup (once)
+## Model setup (once)
+
+These steps check the model bundle. To only run the app, use `./run.sh` above.
 
 1. Put the bundle at the project root, so that `models/` and `src/` sit side by side.
 2. Check the files:
@@ -28,7 +43,6 @@ The training data (`data/`) is not included. It contains raw email.
    python3 -m venv .venv
    source .venv/bin/activate
    pip install -r requirements.txt
-   pip install streamlit
    ```
    The model was built with Python 3.9.5 and scikit-learn 1.6.1. If `load_model()` complains about the scikit-learn version, install the version in `requirements.txt` and try again.
 4. Check that the model loads:
