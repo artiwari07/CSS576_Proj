@@ -1,19 +1,69 @@
-# Spam classifier: model and integration guide
+# Spam check
+
+Checks your recent Gmail messages for spam, on your own computer. It only reads: nothing is moved, deleted, or marked as read.
 
 **Team:** Kanishka Joshi, Arni Tiwari and Ketsia
 **Who did what:** Arni did data collection, cleaning, preprocessing, model training, testing, and this README. Kanishka evaluated the security of the model. Ketsia built the IMAP application.
 
 ## Run the app
 
-You need Python 3.9 to 3.12. From the project root:
+You need Python 3.9 to 3.12. In a terminal, from the project root:
 
 ```bash
 ./run.sh
 ```
 
-The first run installs the packages, then the app opens in your browser. You can try it with the sample emails without signing in. To check your own Gmail you need an app password. Full instructions, including Windows, are in [src/app/README.md](src/app/README.md).
+The first run installs the packages, which takes a few minutes. The app then opens in your browser (if it does not, open http://localhost:8501). Press Ctrl+C in the terminal to stop it.
 
-All the app's code is in `src/app/`. `src/app.py` and `src/app_core.py` are an earlier prototype: don't run them.
+Tested on macOS. On Windows:
+
+```bash
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -r src\app\requirements.txt
+.venv\Scripts\python -m streamlit run src\app\main.py
+```
+
+### Set up an app password (to check your own Gmail)
+
+The app asks for an **app password, not your Gmail password**. It is a 16-letter code that Google makes for one app ([Google's explanation](https://support.google.com/accounts/answer/185833)).
+
+1. Turn on [2-Step Verification](https://myaccount.google.com/signinoptions/two-step-verification).
+2. Open [App passwords](https://myaccount.google.com/apppasswords), name it "Spam check", and copy the code.
+3. In the app, open **My Gmail**, enter your address and the code, and press **Check mail**.
+4. To check another folder or more messages (up to 200), change them above the results and press **Check again**. **Sign out** makes the app forget your password.
+5. When you are done, delete the app password on the same Google page.
+
+Some school and work accounts do not allow app passwords; use a personal Gmail account. Other mail providers are not supported.
+
+### Try it without signing in
+
+Open **Try sample emails**, or **Upload .eml files** (in Gmail: open a message, then ⋮ > Download message).
+
+### Reading the results
+
+- The **strictness slider** changes what gets flagged, not the scores:
+
+  | Setting | Flags scores of | Legitimate test mail flagged | Test spam caught |
+  |---|---|---|---|
+  | Relaxed | 0.90 and up | 0.8% | 92.5% |
+  | Balanced | 0.50 and up | 6.0% | 97.7% |
+  | Default | 0.11 and up | 22.8% | 99.0% |
+  | Strictest | 0.07 and up | 37.8% | 99.8% |
+
+  The default leans towards catching spam, because we judged spam getting through to be worse than a false alarm.
+- A flag is a suggestion. The spam score is not a probability.
+- **Could not check** means the app gave no verdict. Look at that message yourself.
+- Spam can be written to get past the model, so **Not flagged** does not mean safe.
+
+### Your data
+
+- An app password gives access to your whole mailbox. The app uses it only to read, and only sends it to Gmail over a verified encrypted connection. It is kept in memory and never written to disk.
+- Mail is scored on your computer and is not sent anywhere.
+- `data/corrections.db` keeps a log of decisions and your corrections: scores, verdicts, the model's input numbers, and a hash of each message. No subjects, senders, or text.
+
+### The app's code
+
+All of it is in `src/app/`. It scores mail through `src/model_api.py`. `src/app.py` and `src/app_core.py` are an earlier prototype: don't run them. To run the tests: `.venv/bin/python -m unittest discover src/app/tests`
 
 ## What is in this bundle
 
@@ -127,7 +177,7 @@ For unscored messages, show "Could not check this message." Never show a verdict
 
 ### Displaying the result
 
-- **Verdict.** The model flags a message when `score >= model.threshold`, and the threshold is 0.11. That low cutoff is deliberate: missed spam was judged worse than false alarms.
+- **Verdict.** The model flags a message when `score >= model.threshold`, and the threshold is 0.11. That low cutoff is deliberate: missed spam was judged worse than false alarms. The app starts there; its slider lets the user choose another cutoff for what is flagged.
 - **Score.** Show it as "spam score 0.87." Don't call it a probability or a confidence. It is not calibrated.
 - **Unusual features.** These are features above the 95th percentile of legitimate training mail. Label them: "These features are unusual compared with legitimate mail. They are not the reasons the model scored this message." The list can be empty for a flagged message, and it can be non-empty for an unflagged one.
 - **Never move, delete, or hide mail.** On test data, about 23% of legitimate messages were flagged. Flag only.
@@ -147,7 +197,7 @@ Don't store the subject, sender, or body. A person reviews corrections before th
 ### The app must not
 
 - reimplement the features. Call `score_bytes`.
-- change `KEEP`, the threshold, or the model file.
+- change `KEEP`, the model's threshold, or the model file.
 - retrain or refit anything.
 - score messages from `data/`. Score only the user's own mail.
 

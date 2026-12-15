@@ -26,6 +26,25 @@ FEATURE_LABELS = {
 }
 
 
+# The sensitivity slider, from least to most strict: name, cutoff (None = the model's own threshold),
+# then the share of legitimate mail flagged and of spam caught at that cutoff on the test set
+# (results/test_predictions.csv). The cutoff changes only what the app flags, never a score.
+LEVELS = {
+    "Relaxed": (0.90, "0.8%", "92.5%"),
+    "Balanced": (0.50, "6.0%", "97.7%"),
+    "Default": (None, "22.8%", "99.0%"),
+    "Strictest": (0.07, "37.8%", "99.8%"),
+}
+
+
+def apply_cutoff(item, cutoff, model):
+    """Return the item with its verdict at the chosen cutoff."""
+    if item["status"] != "scored" or cutoff == model.threshold:
+        return {**item, "threshold": model.threshold}  # keep the model's own verdict
+    verdict = "suspected spam" if item["score"] >= cutoff else "not flagged"
+    return {**item, "verdict": verdict, "threshold": cutoff}
+
+
 def check(raw, model):
     """Check one message. raw is the message bytes, or None if it was too large to download."""
     out = {"raw": raw, "sender": "", "subject": "", "preview": "", "unusual": [], "warnings": []}

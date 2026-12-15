@@ -9,3 +9,6 @@ gatherUsageStats = false
 
 [client]
 toolbarMode = "minimal"     # hides the Deploy button
+
+[theme]
+base = "light"              # otherwise it follows the computer's light or dark setting
