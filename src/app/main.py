@@ -210,20 +210,20 @@ def toggle(item_id):
 
 def message_list(shown):
     """A list the app draws itself: it keeps the open message when a verdict changes."""
-    widths = [1, 2.4, 0.8, 3, 4, 1.1]
-    for column, title in zip(st.columns(widths), ["", "Verdict", "Score", "From", "Subject", "Note"]):
+    widths = [1, 2.8, 0.8, 3, 4.5]
+    for column, title in zip(st.columns(widths), ["", "Verdict", "Score", "From", "Subject"]):
         column.caption(title)
     with st.container(height=420):
         for item in shown:
             opened = item["id"] == st.session_state["selected"]
-            open_, verdict, score, sender, subject, note = st.columns(widths, vertical_alignment="center")
+            open_, verdict, score, sender, subject = st.columns(widths, vertical_alignment="center")
             open_.button("Close" if opened else "Open", key=f"row-{st.session_state['batch']}-{item['id']}",
                          type="primary" if opened else "secondary", on_click=toggle, args=(item["id"],))
-            verdict.write(f"**{label(item)}**" if opened else label(item))
+            text = label(item) + (" · many links" if item["warnings"] else "")
+            verdict.write(f"**{text}**" if opened else text)
             score.text("" if item["score"] is None else f"{item['score']:.2f}")
             sender.text(shorten(item["sender"]))  # text from the mail: never rendered as markdown
             subject.text(shorten(item["subject"]))
-            note.write("Many links" if item["warnings"] else "")
 
 
 def shorten(text, limit=60):
