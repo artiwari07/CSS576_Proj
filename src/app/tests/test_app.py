@@ -5,6 +5,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -85,6 +86,16 @@ class LevelTest(unittest.TestCase):
             self.assertEqual(f"{flagged[d.label == 'spam'].mean():.1%}", spam)
 
 
+LIST_ANSWER = [
+    b'(\\HasNoChildren) "/" "INBOX"',
+    b'(\\Noselect \\HasChildren) "/" "[Gmail]"',
+    b'(\\All \\HasNoChildren) "/" "[Gmail]/All Mail"',
+    b'(\\Junk \\HasNoChildren) "/" "[Gmail]/Spam"',
+    b'(\\HasNoChildren) "/" "Work/Reports"',
+    b'(\\HasNoChildren) "/" "Caf&AOk-"',
+]
+
+
 class FakeGmail:
     """Stands in for imaplib.IMAP4_SSL and records what the app asked for. Messages 1 to 7 exist; 2 is too large."""
     calls = []
@@ -97,11 +108,15 @@ class FakeGmail:
         if password != "abcdefghijklmnop":
             raise imaplib.IMAP4.error("bad credentials")
 
+    def list(self):
+        return "OK", LIST_ANSWER
+
     def select(self, folder, readonly=False):
         self.calls.append(("select", folder, readonly))
         return "OK", [b"7"]
 
-    def search(self, *args):
+    def search(self, charset, *criteria):
+        self.calls.append(("search",) + criteria)
         return "OK", [b"1 2 3 4 5 6 7"]
 
     def fetch(self, message_set, query):
@@ -113,7 +128,7 @@ class FakeGmail:
         answer = []
         for n in numbers:
             if n not in self.forget or len(numbers) == 1:
-                answer += [(b"%s (BODY[] {%d}" % (n.encode(), len(message())), message(number=n)), b")"]
+                answer += [(b"%s (BODY[] {%d}" % (n.encode(), len(message(number=n))), message(number=n)), b")"]
         return "OK", answer
 
     def logout(self):
@@ -125,28 +140,43 @@ class FetchTest(unittest.TestCase):
     def setUp(self):
         FakeGmail.forget = set()
 
+    def fetch(self, **options):
+        return imap_fetch.fetch_recent("a@gmail.com", "abcd efgh ijkl mnop", **options)
+
     def test_read_only_newest_first_and_skips_large(self):
-        out = imap_fetch.fetch_recent("a@gmail.com", "abcd efgh ijkl mnop")
+        result = self.fetch()
         expected = [(str(n), None if n == 2 else message(number=str(n))) for n in range(7, 0, -1)]
-        self.assertEqual(out, expected)
+        self.assertEqual(result.messages, expected)
+        self.assertEqual(result.total, 7)
         self.assertEqual(FakeGmail.calls[0][2:], (2, True))  # certificate and host name verified
-        self.assertIn(("select", "INBOX", True), FakeGmail.calls)
+        self.assertIn(("select", '"INBOX"', True), FakeGmail.calls)
         bodies = [call for call in FakeGmail.calls if call[0] == "fetch" and call[2] == "(BODY.PEEK[])"]
         self.assertEqual([call[1] for call in bodies], ["1,3,4,5,6,7"])  # the large message is not downloaded
+
+    def test_folders_and_labels(self):
+        self.assertEqual(self.fetch().folders, [
+            ("Inbox", "INBOX"), ("All Mail", "[Gmail]/All Mail"), ("Spam", "[Gmail]/Spam"),
+            ("Café", "Caf&AOk-"), ("Work/Reports", "Work/Reports")])  # "[Gmail]" cannot be opened, so it is left out
+
+    def test_unread_and_dates_become_search_criteria(self):
+        self.fetch(unread_only=True, since=date(2026, 12, 1), until=date(2026, 12, 15))
+        self.assertIn(("search", "UNSEEN", "SINCE", "01-Dec-2026", "BEFORE", "16-Dec-2026"), FakeGmail.calls)
+        self.fetch()
+        self.assertIn(("search", "ALL"), FakeGmail.calls)
 
     def test_few_requests_and_progress(self):
         with mock.patch.object(imap_fetch, "BATCH_MESSAGES", 2):
             seen = []
-            imap_fetch.fetch_recent("a@gmail.com", "abcdefghijklmnop", progress=lambda *a: seen.append(a))
+            self.fetch(progress=lambda *a: seen.append(a))
         fetches = [call for call in FakeGmail.calls if call[0] == "fetch"]
         self.assertEqual(len(fetches), 1 + 3)  # one for the sizes, then three batches of at most two
         self.assertEqual(seen, [(3, 7), (5, 7), (7, 7)])
 
     def test_message_missing_from_a_batch_is_asked_for_on_its_own(self):
         FakeGmail.forget = {"4"}
-        out = dict(imap_fetch.fetch_recent("a@gmail.com", "abcdefghijklmnop"))
+        out = dict(self.fetch().messages)
         self.assertEqual(out["4"], message(number="4"))
-        self.assertIn(("fetch", b"4".decode(), "(BODY.PEEK[])"), FakeGmail.calls)
+        self.assertIn(("fetch", "4", "(BODY.PEEK[])"), FakeGmail.calls)
 
     def test_wrong_password(self):
         with self.assertRaisesRegex(imap_fetch.MailError, "app password"):
@@ -232,9 +262,13 @@ class UiTest(unittest.TestCase):
         self.click(app, "Check mail")
         app = self.fresh_page(app)
         app.select_slider[0].set_value("Relaxed").run()
-        next(s for s in app.selectbox if s.label == "Folder").set_value("Spam")
+        next(s for s in app.selectbox if s.label == "Folder or label").set_value("Spam")
+        next(s for s in app.selectbox if s.label == "Time period").set_value("Last 7 days")
+        app.checkbox[0].check()
         self.click(app, "Check again")
         self.assertIn(("select", '"[Gmail]/Spam"', True), FakeGmail.calls)
+        since = (date.today() - timedelta(days=7)).strftime("%d-%b-%Y")
+        self.assertIn(("search", "UNSEEN", "SINCE", since), FakeGmail.calls)
         self.assertEqual(app.select_slider[0].value, "Relaxed")
         self.click(app, "Sign out")
         self.assertNotIn("login", app.session_state)
