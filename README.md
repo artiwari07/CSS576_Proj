@@ -52,7 +52,7 @@ Open **Try sample emails**, or **Upload .eml files** (in Gmail: open a message, 
 
   The default leans towards catching spam, because we judged spam getting through to be worse than a false alarm.
 - A flag is a suggestion. The spam score is not a probability.
-- **This is spam / This is not spam** replaces the verdict for that message only, and the app remembers it. **Undo** removes it. It does not change the model or your mailbox. The table's download icon saves a CSV that includes your reviews.
+- **This is spam / This is not spam** replaces the verdict for that message only, and the app remembers it. **Undo** removes it. It does not change the model or your mailbox. **Download CSV** saves the list, including your reviews.
 - **Could not check** means the app gave no verdict. Look at that message yourself.
 - Spam can be written to get past the model, so **Not flagged** does not mean safe.
 

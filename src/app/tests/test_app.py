@@ -111,12 +111,30 @@ class UiTest(unittest.TestCase):
         next(b for b in app.button if b.label == label).click().run()
         self.assertFalse(app.exception)
 
+    def open_first(self, app):
+        next(b for b in app.button if b.label == "Open").click().run()
+        self.assertFalse(app.exception)
+
+    def test_nothing_is_open_until_chosen_and_it_stays_open_after_a_review(self):
+        app = self.start()
+        self.click(app, "Check samples")
+        self.assertEqual(len(app.subheader), 0)
+        self.open_first(app)
+        opened = app.session_state["selected"]
+        for label in ("This is not spam", "Undo", "This is spam"):
+            self.click(app, label)
+            self.assertEqual(app.session_state["selected"], opened)
+            self.assertEqual(len(app.subheader), 1)
+        self.click(app, "Close")
+        self.assertEqual(len(app.subheader), 0)
+
     def test_samples_slider_then_correction(self):
         app = self.start()
         self.click(app, "Check samples")
         self.assertEqual([m.value for m in app.metric[:2]], ["3", "1"])
         app.select_slider[0].set_value("Strictest").run()
         self.assertEqual(app.metric[1].value, "2")
+        self.open_first(app)
         self.click(app, "This is spam")
         con = sqlite3.connect(self.db)
         self.addCleanup(con.close)
@@ -127,9 +145,10 @@ class UiTest(unittest.TestCase):
     def test_review_changes_the_verdict_is_remembered_and_can_be_undone(self):
         app = self.start()
         self.click(app, "Check samples")
+        self.open_first(app)
         self.click(app, "This is not spam")
         self.assertEqual(app.metric[1].value, "0")
-        self.assertIn("not spam", list(app.dataframe[0].value["Your review"]))
+        self.assertIn("Not spam (your review)", app.subheader[0].value)
         again = self.start()
         self.click(again, "Check samples")
         self.assertEqual(again.metric[1].value, "0")
