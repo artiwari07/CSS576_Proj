@@ -130,7 +130,7 @@ class UiTest(unittest.TestCase):
 
     def test_nothing_is_open_until_chosen_and_it_stays_open_after_a_review(self):
         app = self.start()
-        self.click(app, "Check samples")
+        self.click(app, "Run demo")
         self.assertEqual(len(app.subheader), 0)
         self.open_first(app)
         opened = app.session_state["selected"]
@@ -143,7 +143,7 @@ class UiTest(unittest.TestCase):
 
     def test_samples_slider_then_correction(self):
         app = self.start()
-        self.click(app, "Check samples")
+        self.click(app, "Run demo")
         self.assertEqual([m.value for m in app.metric[:2]], ["3", "1"])
         app.select_slider[0].set_value("Strictest").run()
         self.assertEqual(app.metric[1].value, "2")
@@ -157,13 +157,13 @@ class UiTest(unittest.TestCase):
 
     def test_review_changes_the_verdict_is_remembered_and_can_be_undone(self):
         app = self.start()
-        self.click(app, "Check samples")
+        self.click(app, "Run demo")
         self.open_first(app)
         self.click(app, "This is not spam")
         self.assertEqual(app.metric[1].value, "0")
         self.assertIn("Not spam (your review)", app.subheader[0].value)
         again = self.start()
-        self.click(again, "Check samples")
+        self.click(again, "Run demo")
         self.assertEqual(again.metric[1].value, "0")
         self.click(app, "Undo")
         self.assertEqual(app.metric[1].value, "1")

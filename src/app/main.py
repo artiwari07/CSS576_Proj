@@ -88,7 +88,7 @@ def gmail_controls():
 
 def start_page():
     """Choose where the mail comes from. Shown until there are results."""
-    gmail, upload, samples = st.tabs(["My Gmail", "Upload .eml files", "Try sample emails"])
+    gmail, upload, samples = st.tabs(["My Gmail", "Upload .eml files", "Demo (no sign-in)"])
     with gmail:
         form, steps = st.columns([3, 2], gap="large")
         with steps:
@@ -98,7 +98,7 @@ def start_page():
                 "**It is not your Gmail password.**\n\n"
                 "1. Turn on [2-Step Verification](https://myaccount.google.com/signinoptions/two-step-verification).\n"
                 "2. Open [App passwords](https://myaccount.google.com/apppasswords), type a name such as "
-                "*Spam check*, and copy the code.\n"
+                "*Spam Checker*, and copy the code.\n"
                 "3. Paste it into the form.\n\n"
                 "It can access your whole mailbox. This app only reads. Delete it on the same page "
                 "when you are done. Some school and work accounts do not allow app passwords.")
@@ -112,8 +112,9 @@ def start_page():
             run_check([(f.name, f.getvalue()) for f in files], "upload", started)
             st.rerun()
     with samples:
-        st.write("Made-up example messages. No sign-in needed.")
-        if st.button("Check samples", type="primary"):
+        st.write("See how the app works on 3 made-up example emails that come with it. Your own mail is "
+                 "not used.")
+        if st.button("Run demo", type="primary"):
             started = time.perf_counter()
             run_check([(p.name, p.read_bytes()) for p in sorted(Path("examples").glob("*.eml"))],
                       "samples", started)
@@ -196,7 +197,7 @@ def results():
         return
 
     message_list(shown)
-    st.download_button("Download CSV", as_csv(shown), "spam-check.csv", "text/csv", on_click="ignore",
+    st.download_button("Download CSV", as_csv(shown), "spam-checker.csv", "text/csv", on_click="ignore",
                        help="The list above, with the app's verdict and your reviews.")
     # Looked up in all items, so the open message stays open if the filter hides its row.
     chosen = next((i for i in items if i["id"] == st.session_state["selected"]), None)
@@ -290,8 +291,8 @@ def detail(item):
         st.rerun()
 
 
-st.set_page_config(page_title="Spam check", page_icon="📨", layout="wide")
-st.title("Spam check")
+st.set_page_config(page_title="Spam Checker", page_icon="📨", layout="wide")
+st.title("Spam Checker")
 st.caption("Flags suspected spam. Runs on this computer. Nothing is moved, deleted, or marked as read.")
 
 try:
