@@ -25,11 +25,11 @@ LABELS = {"suspected spam": "⚠️ Suspected spam", "not flagged": "✅ Not fla
           "could not check": "❔ Could not check"}
 LEVEL_HELP = {"Relaxed": "flags only the clearest spam. Some spam will get through.",
               "Balanced": "flags less normal mail, and misses a little more spam.",
-              "Default": "catches almost all spam, but also flags quite a lot of normal mail.",
+              "Default": "catches almost all spam, but may also flag normal mail.",
               "Strictest": "flags the most, including much normal mail."}
 REVIEWED = {"spam": "⚠️ Spam (your review)", "not spam": "✅ Not spam (your review)"}
 MAX_MESSAGES = 200
-GMAIL, UPLOAD, DEMO = "My Gmail", "Upload mail files (no sign-in)", "Demo (no sign-in)"
+GMAIL, UPLOAD, DEMO = "My Gmail", "Upload mail files", "Demo"
 APP_PASSWORD_HELP = "https://support.google.com/accounts/answer/185833"
 
 
