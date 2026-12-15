@@ -1,4 +1,4 @@
-# Spam check
+# Spam Checker
 
 Checks your recent Gmail messages for spam, on your own computer. It only reads: nothing is moved, deleted, or marked as read.
 
@@ -28,7 +28,7 @@ py -3.12 -m venv .venv
 The app asks for an **app password, not your Gmail password**. It is a 16-letter code that Google makes for one app ([Google's explanation](https://support.google.com/accounts/answer/185833)).
 
 1. Turn on [2-Step Verification](https://myaccount.google.com/signinoptions/two-step-verification).
-2. Open [App passwords](https://myaccount.google.com/apppasswords), name it "Spam check", and copy the code.
+2. Open [App passwords](https://myaccount.google.com/apppasswords), name it "Spam Checker", and copy the code.
 3. In the app, open **My Gmail**, enter your address and the code, and press **Check mail**.
 4. To check another folder or more messages (up to 200), change them above the results and press **Check again**. **Sign out** makes the app forget your password.
 5. When you are done, delete the app password on the same Google page.
@@ -37,7 +37,7 @@ Some school and work accounts do not allow app passwords; use a personal Gmail a
 
 ### Try it without signing in
 
-Open **Try sample emails**, or **Upload .eml files** (in Gmail: open a message, then ⋮ > Download message).
+Open **Demo (no sign-in)** to run 3 made-up emails, or **Upload .eml files** (in Gmail: open a message, then ⋮ > Download message).
 
 ### Reading the results
 
