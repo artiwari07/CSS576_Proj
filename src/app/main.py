@@ -34,7 +34,8 @@ def get_model():
 
 def run_check(messages, source, started):
     """messages: list of (id, raw). Scores them once and keeps the results for this session."""
-    items = [dict(check(raw, model), id=mid) for mid, raw in messages]
+    # The id is the position: two uploaded files can have the same name.
+    items = [dict(check(raw, model), id=number) for number, (_, raw) in enumerate(messages)]
     st.session_state.update(items=items, source=source, seconds=time.perf_counter() - started,
                             selected=None, batch=st.session_state.get("batch", 0) + 1)
     try:
@@ -192,20 +193,49 @@ def results():
         st.success("Nothing was flagged.")
         return
 
+    message_list(shown)
+    st.download_button("Download CSV", as_csv(shown), "spam-check.csv", "text/csv", on_click="ignore",
+                       help="The list above, with the app's verdict and your reviews.")
+    # Looked up in all items, so the open message stays open if the filter hides its row.
+    chosen = next((i for i in items if i["id"] == st.session_state["selected"]), None)
+    if chosen:
+        detail(chosen)
+    else:
+        st.info("Press **Open** on a message to see it here.")
+
+
+def toggle(item_id):
+    st.session_state["selected"] = None if st.session_state["selected"] == item_id else item_id
+
+
+def message_list(shown):
+    """A list the app draws itself: it keeps the open message when a verdict changes."""
+    widths = [1, 2.4, 0.8, 3, 4, 1.1]
+    for column, title in zip(st.columns(widths), ["", "Verdict", "Score", "From", "Subject", "Note"]):
+        column.caption(title)
+    with st.container(height=420):
+        for item in shown:
+            opened = item["id"] == st.session_state["selected"]
+            open_, verdict, score, sender, subject, note = st.columns(widths, vertical_alignment="center")
+            open_.button("Close" if opened else "Open", key=f"row-{st.session_state['batch']}-{item['id']}",
+                         type="primary" if opened else "secondary", on_click=toggle, args=(item["id"],))
+            verdict.write(f"**{label(item)}**" if opened else label(item))
+            score.text("" if item["score"] is None else f"{item['score']:.2f}")
+            sender.text(shorten(item["sender"]))  # text from the mail: never rendered as markdown
+            subject.text(shorten(item["subject"]))
+            note.write("Many links" if item["warnings"] else "")
+
+
+def shorten(text, limit=60):
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def as_csv(shown):
     table = pd.DataFrame([{"Verdict": label(i), "App verdict": i["app_verdict"],
                            "Your review": i["review"] or "", "Spam score": i["score"],
                            "From": cell(i["sender"]), "Subject": cell(i["subject"]),
                            "Note": "Many links" if i["warnings"] else ""} for i in shown])
-    event = st.dataframe(table, hide_index=True, width="stretch", on_select="rerun",
-                         selection_mode="single-row", key=f"table-{st.session_state['batch']}-{only}-{cutoff}",
-                         column_config={"Spam score": st.column_config.NumberColumn(format="%.2f")})
-    st.caption("Select a row with the box on its left to see the message. To save the table as a CSV "
-               "file, hover over it and press the download icon.")
-    rows = event.selection.rows
-    if rows and rows[0] < len(shown):
-        st.session_state["selected"] = shown[rows[0]]["id"]
-    # The table forgets its selection when a verdict changes, so the chosen message is kept here.
-    detail(next((i for i in shown if i["id"] == st.session_state["selected"]), shown[0]))
+    return table.to_csv(index=False).encode("utf-8-sig")
 
 
 def detail(item):
@@ -246,7 +276,6 @@ def detail(item):
         choice = "not spam"
     if choice:
         record_correction(item, choice, model)
-        st.session_state["selected"] = item["id"]
         st.rerun()
 
 
