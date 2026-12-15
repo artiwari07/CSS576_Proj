@@ -124,6 +124,18 @@ class UiTest(unittest.TestCase):
         self.assertEqual(con.execute("SELECT user_label, threshold FROM corrections").fetchall(),
                          [("spam", 0.07)])
 
+    def test_review_changes_the_verdict_is_remembered_and_can_be_undone(self):
+        app = self.start()
+        self.click(app, "Check samples")
+        self.click(app, "This is not spam")
+        self.assertEqual(app.metric[1].value, "0")
+        self.assertIn("not spam", list(app.dataframe[0].value["Your review"]))
+        again = self.start()
+        self.click(again, "Check samples")
+        self.assertEqual(again.metric[1].value, "0")
+        self.click(app, "Undo")
+        self.assertEqual(app.metric[1].value, "1")
+
     @mock.patch("imaplib.IMAP4_SSL", FakeGmail)
     def test_check_another_folder_without_signing_in_again(self):
         app = self.start()

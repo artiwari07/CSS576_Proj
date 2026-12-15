@@ -30,7 +30,7 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def _key(raw):
+def message_key(raw):
     return None if raw is None else hashlib.sha256(raw).hexdigest()
 
 
@@ -39,7 +39,7 @@ def log_decisions(checked, model, source):
         con.executemany(
             "INSERT INTO decisions (created_utc, message_key, model_version, threshold, score, "
             "verdict, source) VALUES (?,?,?,?,?,?,?)",
-            [(_now(), _key(c["raw"]), model.version, model.threshold, c["score"], c["verdict"], source)
+            [(_now(), message_key(c["raw"]), model.version, model.threshold, c["score"], c["verdict"], source)
              for c in checked])
 
 
@@ -49,5 +49,16 @@ def record_correction(item, user_label, model):
         con.execute(
             "INSERT INTO corrections (created_utc, message_key, model_version, threshold, score, "
             "predicted, user_label, features_json) VALUES (?,?,?,?,?,?,?,?)",
-            (_now(), _key(item["raw"]), model.version, item["threshold"], item["score"],
+            (_now(), message_key(item["raw"]), model.version, item["threshold"], item["score"],
              item["verdict"], user_label, json.dumps(item["features"])))
+
+
+def load_reviews():
+    """The user's answer for each reviewed message: {message_key: "spam" or "not spam"}."""
+    with closing(_connect()) as con:
+        return dict(con.execute("SELECT message_key, user_label FROM corrections ORDER BY id"))
+
+
+def delete_review(raw):
+    with closing(_connect()) as con, con:
+        con.execute("DELETE FROM corrections WHERE message_key = ?", (message_key(raw),))

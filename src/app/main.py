@@ -17,10 +17,12 @@ os.chdir(ROOT)  # model_api.py opens models/ by relative path
 from checker import LEVELS, apply_cutoff, check  # noqa: E402
 from imap_fetch import FOLDERS, MailError, fetch_recent  # noqa: E402
 from model_api import load_model  # noqa: E402
-from storage import log_decisions, record_correction  # noqa: E402
+from storage import (delete_review, load_reviews, log_decisions, message_key,  # noqa: E402
+                     record_correction)
 
 LABELS = {"suspected spam": "⚠️ Suspected spam", "not flagged": "✅ Not flagged",
           "could not check": "❔ Could not check"}
+REVIEWED = {"spam": "⚠️ Spam (your review)", "not spam": "✅ Not spam (your review)"}
 MAX_MESSAGES = 200
 APP_PASSWORD_HELP = "https://support.google.com/accounts/answer/185833"
 
@@ -34,7 +36,7 @@ def run_check(messages, source, started):
     """messages: list of (id, raw). Scores them once and keeps the results for this session."""
     items = [dict(check(raw, model), id=mid) for mid, raw in messages]
     st.session_state.update(items=items, source=source, seconds=time.perf_counter() - started,
-                            corrected={}, batch=st.session_state.get("batch", 0) + 1)
+                            selected=None, batch=st.session_state.get("batch", 0) + 1)
     try:
         log_decisions(items, model, source)
     except Exception:
@@ -42,7 +44,7 @@ def run_check(messages, source, started):
 
 
 def clear_results():
-    for key in ("items", "source", "seconds", "corrected", "login"):
+    for key in ("items", "source", "seconds", "selected", "login"):
         st.session_state.pop(key, None)
 
 
@@ -148,6 +150,22 @@ def sensitivity():
     return cutoff
 
 
+def apply_review(item, reviews):
+    """The user's answer replaces the app's verdict for that message. The score is unchanged."""
+    review = reviews.get(message_key(item["raw"])) if item["status"] == "scored" else None
+    verdict = {"spam": "suspected spam", "not spam": "not flagged"}.get(review, item["verdict"])
+    return {**item, "app_verdict": item["verdict"], "verdict": verdict, "review": review}
+
+
+def cell(text):
+    """The table can be downloaded as CSV. Stop a spreadsheet running a sender's text as a formula."""
+    return "'" + text if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
+
+
+def label(item):
+    return REVIEWED[item["review"]] if item["review"] else LABELS[item["verdict"]]
+
+
 def results():
     if st.session_state["source"] == "gmail":
         st.button("Sign out", on_click=clear_results)
@@ -155,7 +173,8 @@ def results():
     else:
         st.button("← Check other mail", on_click=clear_results)
     cutoff = sensitivity()
-    items = [apply_cutoff(i, cutoff, model) for i in st.session_state["items"]]
+    reviews = load_reviews()
+    items = [apply_review(apply_cutoff(i, cutoff, model), reviews) for i in st.session_state["items"]]
     verdicts = [i["verdict"] for i in items]
     cols = st.columns(4)
     cols[0].metric("Checked", len(items))
@@ -167,25 +186,31 @@ def results():
 
     only = st.checkbox("Show only suspected spam and unchecked messages")
     shown = [i for i in items if not only or i["verdict"] != "not flagged"]
-    shown.sort(key=lambda i: list(LABELS).index(i["verdict"]))  # flagged first; stable, so newest first within
+    # Flagged first. Sorted by the app's verdict so that a row does not move when you review it.
+    shown.sort(key=lambda i: list(LABELS).index(i["app_verdict"]))
     if not shown:
         st.success("Nothing was flagged.")
         return
 
-    table = pd.DataFrame([{"Verdict": LABELS[i["verdict"]], "Spam score": i["score"],
-                           "From": i["sender"], "Subject": i["subject"],
+    table = pd.DataFrame([{"Verdict": label(i), "App verdict": i["app_verdict"],
+                           "Your review": i["review"] or "", "Spam score": i["score"],
+                           "From": cell(i["sender"]), "Subject": cell(i["subject"]),
                            "Note": "Many links" if i["warnings"] else ""} for i in shown])
     event = st.dataframe(table, hide_index=True, width="stretch", on_select="rerun",
                          selection_mode="single-row", key=f"table-{st.session_state['batch']}-{only}-{cutoff}",
                          column_config={"Spam score": st.column_config.NumberColumn(format="%.2f")})
-    st.caption("Select a row with the box on its left to see the message.")
+    st.caption("Select a row with the box on its left to see the message. To save the table as a CSV "
+               "file, hover over it and press the download icon.")
     rows = event.selection.rows
-    detail(shown[rows[0] if rows and rows[0] < len(shown) else 0])
+    if rows and rows[0] < len(shown):
+        st.session_state["selected"] = shown[rows[0]]["id"]
+    # The table forgets its selection when a verdict changes, so the chosen message is kept here.
+    detail(next((i for i in shown if i["id"] == st.session_state["selected"]), shown[0]))
 
 
 def detail(item):
     st.divider()
-    st.subheader(LABELS[item["verdict"]])
+    st.subheader(label(item))
     # Sender, subject and body come from the sender of the mail: show them as plain text only.
     st.text(f"From:    {item['sender']}\nSubject: {item['subject']}")
 
@@ -206,20 +231,23 @@ def detail(item):
     with st.expander("Message text"):
         st.text(item["preview"] or "(no readable text)")
 
-    corrected = st.session_state["corrected"]
-    done = corrected.get(item["id"])
+    if item["review"]:
+        st.success(f"You marked this as {item['review']}. The app said {item['app_verdict']}. "
+                   "This does not change the model or your mailbox.")
+        if st.button("Undo"):
+            delete_review(item["raw"])
+            st.rerun()
+        return
     left, right, _ = st.columns([1, 1, 3])
     choice = None
-    if left.button("This is spam", disabled=bool(done)):
+    if left.button("This is spam"):
         choice = "spam"
-    if right.button("This is not spam", disabled=bool(done)):
+    if right.button("This is not spam"):
         choice = "not spam"
     if choice:
         record_correction(item, choice, model)
-        corrected[item["id"]] = choice
+        st.session_state["selected"] = item["id"]
         st.rerun()
-    if done:
-        st.success(f"Recorded as {done}. This does not change the model or your mailbox.")
 
 
 st.set_page_config(page_title="Spam check", page_icon="📨", layout="wide")
