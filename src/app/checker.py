@@ -1,7 +1,7 @@
 """Safeguards around the model: input checks, warnings, and display fields.
 
 A message's score and verdict come only from model_api.score_bytes(), and nothing here changes them.
-explain() re-scores altered copies of the model's inputs to show what moves a score.
+explain() turns what stands out in a message into plain sentences for the user.
 """
 import email
 import html
@@ -14,22 +14,21 @@ from imap_fetch import MAX_BYTES
 from model_api import KEEP, score_bytes
 
 PREVIEW_CHARS = 3000
-MIN_CHANGE = 0.02  # smaller changes in the score are not worth reporting
-YES_NO = {"has_html", "url_ip_host"}
+MIN_CHANGE = 0.02  # a smaller change in the score does not count as raising it
 
-FEATURE_LABELS = {
-    "body_offer_per_1k_words": "Offer words per 1,000 words",
-    "has_html": "Has an HTML part",
-    "html_tag_density": "HTML tags per 1,000 characters",
-    "upper_ratio": "Share of capital letters",
-    "n_urls": "Number of links",
-    "n_url_hosts": "Number of different link sites",
-    "subject_offer_terms": "Offer words in the subject",
-    "url_ip_host": "Link to a bare IP address",
-    "subject_exclaims": "Exclamation marks in the subject",
-    "obfuscated_tokens": "Words mixing letters and digits",
+# How to say each sign to a user. {n} is the count found in the message.
+SIGNS = {
+    "body_offer_per_1k_words": "Uses sales words such as \u201cfree\u201d, \u201cprize\u201d or \u201coffer\u201d",
+    "subject_offer_terms": "The subject line uses sales words",
+    "subject_exclaims": "The subject line has exclamation marks",
+    "upper_ratio": "A lot of the text is in capital letters",
+    "url_ip_host": "A link goes to a number address instead of a website name",
+    "n_urls": "Contains many links ({n})",
+    "n_url_hosts": "Links to several different websites ({n})",
+    "obfuscated_tokens": "Has odd words that mix letters and numbers",
+    "has_html": "Is laid out like a web page, which is common in spam",
+    "html_tag_density": "Has heavy web-page formatting",
 }
-
 
 # The sensitivity slider, from least to most strict: name, cutoff (None = the model's own threshold),
 # then the share of legitimate mail flagged and of spam caught at that cutoff on the test set
@@ -52,7 +51,7 @@ def apply_cutoff(item, cutoff, model):
 
 def check(raw, model):
     """Check one message. raw is the message bytes, or None if it was too large to download."""
-    out = {"raw": raw, "sender": "", "subject": "", "preview": "", "unusual": [], "warnings": []}
+    out = {"raw": raw, "sender": "", "subject": "", "preview": "", "warnings": []}
 
     if raw is None or len(raw) > MAX_BYTES:
         return _unscored(out, "the message is larger than 10 MB")
@@ -77,40 +76,30 @@ def check(raw, model):
 
     out.update(status="scored", score=result["score"], verdict=result["verdict"],
                features=result["features"])
-    out["unusual"] = [
-        f"{FEATURE_LABELS[name]}: {value:.3g} (95% of legitimate mail is at or below "
-        f"{model.ref[name]['p95']:.3g})"
-        for name, value in result["features"].items() if value > model.ref[name]["p95"]
-    ]
     links = result["features"]["n_urls"]
     if links > model.ref["n_urls"]["p95"]:
         out["warnings"].append(
-            f"This message has an unusually large number of links ({links}). Adding links can lower "
-            "the spam score, so check this message yourself.")
+            f"This message has an unusually large number of links ({links}). Spam is sometimes padded "
+            "with links to slip through, so check it carefully.")
     return out
 
 
-def explain(item, model, top=3):
-    """Which single inputs move this score most? Give each one, in turn, the value typical (median) of
-    legitimate training mail and score again. Returns sentences, largest change first."""
-    features = item["features"]
-    typical = {name: model.ref[name]["p50"] for name in KEEP}
-    rows = [{**features, name: typical[name]} for name in KEEP]
+def explain(item, model):
+    """Signs of spam in a scored message, as plain sentences, strongest first.
+
+    A sign is a feature whose value is above what is typical (median) of legitimate mail and that
+    either raises this message's score (the score drops if the typical value is put in its place)
+    or is higher than in 95% of legitimate mail. These are clues, not the model's full reasoning.
+    """
+    features, ref = item["features"], model.ref
+    rows = [{**features, name: ref[name]["p50"]} for name in KEEP]
     scores = model.clf.predict_proba(pd.DataFrame(rows, columns=KEEP).astype(float))[:, model.spam_col]
-    changes = [(name, float(new)) for name, new in zip(KEEP, scores) if abs(new - item["score"]) >= MIN_CHANGE]
-    changes.sort(key=lambda change: -abs(change[1] - item["score"]))
-    return [
-        f"{FEATURE_LABELS[name]} is {_value(name, features[name])} (typical legitimate mail: "
-        f"{_value(name, typical[name])}). With the typical value the score would be {new:.2f}, "
-        f"not {item['score']:.2f}."
-        for name, new in changes[:top]
-    ]
-
-
-def _value(name, value):
-    if name in YES_NO:
-        return "yes" if value else "no"
-    return f"{value:.3g}"
+    drop = {name: item["score"] - float(score) for name, score in zip(KEEP, scores)}
+    signs = [name for name in KEEP
+             if features[name] > ref[name]["p50"]
+             and (drop[name] >= MIN_CHANGE or features[name] > ref[name]["p95"])]
+    signs.sort(key=lambda name: -drop[name])
+    return [SIGNS[name].format(n=features[name]) for name in signs]
 
 
 def _unscored(out, reason):
