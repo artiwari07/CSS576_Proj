@@ -1,16 +1,21 @@
 """Safeguards around the model: input checks, warnings, and display fields.
 
-Scoring itself goes only through model_api.score_bytes(). Nothing here changes a score or verdict.
+A message's score and verdict come only from model_api.score_bytes(), and nothing here changes them.
+explain() re-scores altered copies of the model's inputs to show what moves a score.
 """
 import email
 import html
 from email import policy
 
+import pandas as pd
+
 from features import STYLE_RE, TAG_RE, _parts
 from imap_fetch import MAX_BYTES
-from model_api import score_bytes
+from model_api import KEEP, score_bytes
 
 PREVIEW_CHARS = 3000
+MIN_CHANGE = 0.02  # smaller changes in the score are not worth reporting
+YES_NO = {"has_html", "url_ip_host"}
 
 FEATURE_LABELS = {
     "body_offer_per_1k_words": "Offer words per 1,000 words",
@@ -83,6 +88,29 @@ def check(raw, model):
             f"This message has an unusually large number of links ({links}). Adding links can lower "
             "the spam score, so check this message yourself.")
     return out
+
+
+def explain(item, model, top=3):
+    """Which single inputs move this score most? Give each one, in turn, the value typical (median) of
+    legitimate training mail and score again. Returns sentences, largest change first."""
+    features = item["features"]
+    typical = {name: model.ref[name]["p50"] for name in KEEP}
+    rows = [{**features, name: typical[name]} for name in KEEP]
+    scores = model.clf.predict_proba(pd.DataFrame(rows, columns=KEEP).astype(float))[:, model.spam_col]
+    changes = [(name, float(new)) for name, new in zip(KEEP, scores) if abs(new - item["score"]) >= MIN_CHANGE]
+    changes.sort(key=lambda change: -abs(change[1] - item["score"]))
+    return [
+        f"{FEATURE_LABELS[name]} is {_value(name, features[name])} (typical legitimate mail: "
+        f"{_value(name, typical[name])}). With the typical value the score would be {new:.2f}, "
+        f"not {item['score']:.2f}."
+        for name, new in changes[:top]
+    ]
+
+
+def _value(name, value):
+    if name in YES_NO:
+        return "yes" if value else "no"
+    return f"{value:.3g}"
 
 
 def _unscored(out, reason):

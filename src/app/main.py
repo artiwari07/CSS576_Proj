@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))  # for model_api.py and features.py
 os.chdir(ROOT)  # model_api.py opens models/ by relative path
 
-from checker import LEVELS, apply_cutoff, check  # noqa: E402
+from checker import LEVELS, apply_cutoff, check, explain  # noqa: E402
 from imap_fetch import FOLDERS, MailError, fetch_recent  # noqa: E402
 from model_api import load_model  # noqa: E402
 from storage import (delete_review, load_reviews, log_decisions, message_key,  # noqa: E402
@@ -252,6 +252,14 @@ def detail(item):
         st.warning(warning)
     st.write(f"Spam score **{item['score']:.2f}** on a 0 to 1 scale. At this setting, messages at "
              f"{item['threshold']:.2f} or above are flagged. The score is not a probability.")
+    st.markdown("**Why this score?**")
+    reasons = explain(item, model)
+    for line in reasons:
+        st.markdown(f"- {line}")
+    if not reasons:
+        st.write("No single feature explains this score. It comes from the features taken together.")
+    st.caption("Each line changes one feature and scores the message again. It is a clue, not the "
+               "model's full reasoning.")
     if item["unusual"]:
         st.write("These features are unusual compared with legitimate mail. They are not the reasons "
                  "the model scored this message.")
