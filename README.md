@@ -52,6 +52,7 @@ Open **Try sample emails**, or **Upload .eml files** (in Gmail: open a message, 
 
   The default leans towards catching spam, because we judged spam getting through to be worse than a false alarm.
 - A flag is a suggestion. The spam score is not a probability.
+- **Why this score?** changes one of the model's inputs at a time to the value typical of legitimate mail and shows how the score would move. It is a clue, not the model's full reasoning.
 - **This is spam / This is not spam** replaces the verdict for that message only, and the app remembers it. **Undo** removes it. It does not change the model or your mailbox. **Download CSV** saves the list, including your reviews.
 - **Could not check** means the app gave no verdict. Look at that message yourself.
 - Spam can be written to get past the model, so **Not flagged** does not mean safe.
@@ -70,7 +71,7 @@ All of it is in `src/app/`. It scores mail through `src/model_api.py`. `src/app.
 
 - `models/spam_gb.joblib`: the trained gradient boosting model
 - `models/spam_gb_meta.json`: model metadata (feature list, threshold, version, scikit-learn version)
-- `models/ham_reference.json`: 95th percentiles of legitimate training mail, used only for the "unusual" note
+- `models/ham_reference.json`: medians and 95th percentiles of legitimate training mail, used only by the app's explanations and warnings
 - `src/model_api.py`: the scoring interface. Use it to score every message.
 - `src/features.py`: feature extraction, called by `model_api.py`
 - `requirements.txt`: exact package versions for the model

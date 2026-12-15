@@ -17,7 +17,7 @@ os.chdir(ROOT)
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 import imap_fetch  # noqa: E402
-from checker import LEVELS, check  # noqa: E402
+from checker import LEVELS, check, explain  # noqa: E402
 from model_api import load_model, score_bytes  # noqa: E402
 
 MODEL = load_model()
@@ -37,6 +37,13 @@ class CheckerTest(unittest.TestCase):
         for path in Path("examples").glob("*.eml"):
             raw = path.read_bytes()
             self.assertEqual(check(raw, MODEL)["score"], score_bytes(raw, MODEL)["score"])
+
+    def test_explanation_does_not_change_the_result(self):
+        item = check(Path("examples/legit_plain.eml").read_bytes(), MODEL)
+        before = (item["score"], item["verdict"], dict(item["features"]))
+        reasons = explain(item, MODEL)
+        self.assertTrue(any("capital letters" in line for line in reasons))
+        self.assertEqual((item["score"], item["verdict"], item["features"]), before)
 
     def test_link_warning(self):
         self.assertTrue(check(message(links=100), MODEL)["warnings"])
