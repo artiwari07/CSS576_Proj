@@ -18,6 +18,7 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 
 import imap_fetch  # noqa: E402
 from checker import LEVELS, check, explain  # noqa: E402
+from mail_files import read_files  # noqa: E402
 from model_api import load_model, score_bytes  # noqa: E402
 
 MODEL = load_model()
@@ -54,6 +55,25 @@ class CheckerTest(unittest.TestCase):
     def test_link_warning(self):
         self.assertTrue(check(message(links=100), MODEL)["warnings"])
         self.assertFalse(check(message(links=3), MODEL)["warnings"])
+
+
+class MailFileTest(unittest.TestCase):
+    def test_mbox_is_split_and_newest_come_first(self):
+        def mail(day):
+            return (f"From: a@example.com\nSubject: day {day}\nDate: {day} Dec 2026 10:00:00 +0000\n\n"
+                    f"hello\n>From the start\n").encode()
+        box = b"".join(b"From 1@x Mon Dec 07 10:00:00 2026\n" + mail(day) for day in (3, 9, 5))
+        messages, found = read_files([("all.mbox", box), ("one.eml", mail(7))], limit=3)
+        self.assertEqual(found, 4)
+        self.assertEqual([raw for _, raw in messages], [mail(9), mail(7), mail(5)])
+
+    def test_windows_line_endings_and_non_email(self):
+        box = b"From x\r\nFrom: a@example.com\r\n\r\nhi\r\nFrom y\r\nFrom: b@example.com\r\n\r\nyo\r\n"
+        messages, found = read_files([("mbox", box)], limit=10)
+        self.assertEqual(found, 2)
+        self.assertTrue(all(check(raw, MODEL)["status"] == "scored" for _, raw in messages))
+        junk, _ = read_files([("photo.jpg", bytes(range(256)))], limit=10)
+        self.assertEqual(check(junk[0][1], MODEL)["verdict"], "could not check")
 
 
 class LevelTest(unittest.TestCase):
@@ -124,13 +144,24 @@ class UiTest(unittest.TestCase):
         next(b for b in app.button if b.label == label).click().run()
         self.assertFalse(app.exception)
 
+    def run_demo(self, app):
+        app.radio[0].set_value("Demo (no sign-in)").run()
+        self.click(app, "Run demo")
+
+    def fresh_page(self, app):
+        """The same session in a new AppTest, which otherwise trips over widgets from the start page."""
+        page = AppTest.from_file(str(ROOT / "src" / "app" / "main.py"), default_timeout=30)
+        for key in ("items", "source", "seconds", "selected", "batch", "login"):
+            page.session_state[key] = app.session_state[key]
+        return page.run()
+
     def open_first(self, app):
         next(b for b in app.button if b.label == "Open").click().run()
         self.assertFalse(app.exception)
 
     def test_nothing_is_open_until_chosen_and_it_stays_open_after_a_review(self):
         app = self.start()
-        self.click(app, "Run demo")
+        self.run_demo(app)
         self.assertEqual(len(app.subheader), 0)
         self.open_first(app)
         opened = app.session_state["selected"]
@@ -143,7 +174,7 @@ class UiTest(unittest.TestCase):
 
     def test_samples_slider_then_correction(self):
         app = self.start()
-        self.click(app, "Run demo")
+        self.run_demo(app)
         self.assertEqual([m.value for m in app.metric[:2]], ["3", "1"])
         app.select_slider[0].set_value("Strictest").run()
         self.assertEqual(app.metric[1].value, "2")
@@ -157,13 +188,13 @@ class UiTest(unittest.TestCase):
 
     def test_review_changes_the_verdict_is_remembered_and_can_be_undone(self):
         app = self.start()
-        self.click(app, "Run demo")
+        self.run_demo(app)
         self.open_first(app)
         self.click(app, "This is not spam")
         self.assertEqual(app.metric[1].value, "0")
         self.assertIn("Not spam (your review)", app.subheader[0].value)
         again = self.start()
-        self.click(again, "Run demo")
+        self.run_demo(again)
         self.assertEqual(again.metric[1].value, "0")
         self.click(app, "Undo")
         self.assertEqual(app.metric[1].value, "1")
@@ -174,6 +205,7 @@ class UiTest(unittest.TestCase):
         app.text_input[0].input("a@gmail.com")
         app.text_input[1].input("abcd efgh ijkl mnop")
         self.click(app, "Check mail")
+        app = self.fresh_page(app)
         app.select_slider[0].set_value("Relaxed").run()
         next(s for s in app.selectbox if s.label == "Folder").set_value("Spam")
         self.click(app, "Check again")

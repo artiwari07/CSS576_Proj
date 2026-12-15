@@ -16,6 +16,7 @@ os.chdir(ROOT)  # model_api.py opens models/ by relative path
 
 from checker import LEVELS, apply_cutoff, check, explain  # noqa: E402
 from imap_fetch import FOLDERS, MailError, fetch_recent  # noqa: E402
+from mail_files import read_files  # noqa: E402
 from model_api import load_model  # noqa: E402
 from storage import (delete_review, load_reviews, log_decisions, message_key,  # noqa: E402
                      record_correction)
@@ -28,6 +29,7 @@ LEVEL_HELP = {"Relaxed": "flags only the clearest spam. Some spam will get throu
               "Strictest": "flags the most, including much normal mail."}
 REVIEWED = {"spam": "⚠️ Spam (your review)", "not spam": "✅ Not spam (your review)"}
 MAX_MESSAGES = 200
+GMAIL, UPLOAD, DEMO = "My Gmail", "Upload mail files (no sign-in)", "Demo (no sign-in)"
 APP_PASSWORD_HELP = "https://support.google.com/accounts/answer/185833"
 
 
@@ -49,7 +51,7 @@ def run_check(messages, source, started):
 
 
 def clear_results():
-    for key in ("items", "source", "seconds", "selected", "login"):
+    for key in ("items", "source", "seconds", "selected", "login", "found"):
         st.session_state.pop(key, None)
 
 
@@ -88,8 +90,10 @@ def gmail_controls():
 
 def start_page():
     """Choose where the mail comes from. Shown until there are results."""
-    gmail, upload, samples = st.tabs(["My Gmail", "Upload .eml files", "Demo (no sign-in)"])
-    with gmail:
+    # A radio rather than tabs: its choice is kept by the app, so choosing a file cannot reset it.
+    source = st.radio("Where is the mail?", [GMAIL, UPLOAD, DEMO], horizontal=True, key="mode")
+    st.divider()
+    if source == GMAIL:
         form, steps = st.columns([3, 2], gap="large")
         with steps:
             st.markdown(
@@ -104,14 +108,9 @@ def start_page():
                 "when you are done. Some school and work accounts do not allow app passwords.")
         with form:
             gmail_form()
-    with upload:
-        files = st.file_uploader("Email files (.eml)", type=["eml"], accept_multiple_files=True)
-        st.caption("In Gmail: open a message, then ⋮ > Download message.")
-        if st.button("Check files", type="primary", disabled=not files):
-            started = time.perf_counter()
-            run_check([(f.name, f.getvalue()) for f in files], "upload", started)
-            st.rerun()
-    with samples:
+    elif source == UPLOAD:
+        upload_form()
+    else:
         st.write("See how the app works on 3 made-up example emails that come with it. Your own mail is "
                  "not used.")
         if st.button("Run demo", type="primary"):
@@ -119,6 +118,29 @@ def start_page():
             run_check([(p.name, p.read_bytes()) for p in sorted(Path("examples").glob("*.eml"))],
                       "samples", started)
             st.rerun()
+
+
+def upload_form():
+    st.markdown(
+        f"Check emails saved on your computer. **Up to 200 MB per file.** The newest {MAX_MESSAGES} "
+        "emails are checked.\n\n"
+        "- **One email** (`.eml`): in Gmail, open it, then ⋮ > *Download message*.\n"
+        "- **Many emails** (`.mbox`): [Google Takeout](https://takeout.google.com) exports your Gmail "
+        "(select only *Mail*; it can take a while, then unzip the download). In Apple Mail, use "
+        "*Mailbox > Export Mailbox* and pick the file named `mbox` inside the exported folder.")
+    # No type filter: Apple Mail's export has no file extension. Non-email input shows "could not check".
+    files = st.file_uploader("Mail files", accept_multiple_files=True)
+    if st.button("Check files", type="primary", disabled=not files):
+        started = time.perf_counter()
+        with st.spinner("Checking your files..."):
+            messages, found = read_files([(f.name, f.getvalue()) for f in files], MAX_MESSAGES)
+            if messages:
+                run_check(messages, "upload", started)
+        if not messages:
+            st.error("No emails were found in those files.")
+            return
+        st.session_state["found"] = found
+        st.rerun()
 
 
 def gmail_form():
@@ -176,6 +198,9 @@ def results():
         gmail_controls()  # may replace the items, so they are read after this
     else:
         st.button("← Check other mail", on_click=clear_results)
+        found, checked = st.session_state.get("found", 0), len(st.session_state["items"])
+        if found > checked:
+            st.info(f"Your files hold {found:,} emails. Only the newest {checked} were checked.")
     cutoff = sensitivity()
     reviews = load_reviews()
     items = [apply_review(apply_cutoff(i, cutoff, model), reviews) for i in st.session_state["items"]]
