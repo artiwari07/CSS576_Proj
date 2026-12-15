@@ -145,7 +145,7 @@ class UiTest(unittest.TestCase):
         self.assertFalse(app.exception)
 
     def run_demo(self, app):
-        app.radio[0].set_value("Demo (no sign-in)").run()
+        app.radio[0].set_value("Demo").run()
         self.click(app, "Run demo")
 
     def fresh_page(self, app):
