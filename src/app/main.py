@@ -5,6 +5,7 @@ It never moves, deletes, hides, or marks mail as read. Start it with ./run.sh
 import os
 import sys
 import time
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -15,7 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))  # for model_api.py and features.py
 os.chdir(ROOT)  # model_api.py opens models/ by relative path
 
 from checker import LEVELS, apply_cutoff, check, explain  # noqa: E402
-from imap_fetch import FOLDERS, MailError, fetch_recent  # noqa: E402
+from imap_fetch import MailError, fetch_recent  # noqa: E402
 from mail_files import read_files  # noqa: E402
 from model_api import load_model  # noqa: E402
 from storage import (delete_review, load_reviews, log_decisions, message_key,  # noqa: E402
@@ -55,41 +56,72 @@ def clear_results():
         st.session_state.pop(key, None)
 
 
-def check_gmail(address, code, folder, count):
+PERIODS = {"Any time": None, "Last 7 days": 7, "Last 30 days": 30, "Last 12 months": 365, "Choose dates": "custom"}
+
+
+def check_gmail(address, code, folder, count, unread_only=False, since=None, until=None, folder_name="Inbox"):
     """Fetch and score. On success, remember the sign-in for this session and return True."""
     started = time.perf_counter()
     bar = st.progress(0, text="Connecting to Gmail...")
     try:
-        messages = fetch_recent(address, code, folder, count,
-                                progress=lambda done, total: bar.progress(done / total,
-                                                                          text=f"Downloaded {done} of {total}"))
+        result = fetch_recent(address, code, folder, count, unread_only, since, until,
+                              progress=lambda done, total: bar.progress(done / total,
+                                                                        text=f"Downloaded {done} of {total}"))
     except MailError as exc:
         st.error(str(exc))
         return False
     finally:
         bar.empty()
-    if not messages:
-        st.info(f"The {folder} folder is empty.")
+    if not result.messages:
+        st.info("No messages match. Try another folder, or loosen the dates or the unread filter.")
         return False
-    run_check(messages, "gmail", started)
+    run_check(result.messages, "gmail", started)
+    st.session_state["found"] = result.total
     # Held in memory only, so that checking again does not need the app password a second time.
-    st.session_state["login"] = {"address": address, "code": code, "folder": folder, "count": count}
+    st.session_state["login"] = {"address": address, "code": code, "folder": folder, "count": count,
+                                 "unread": unread_only, "since": since, "until": until,
+                                 "folders": result.folders, "folder_name": folder_name}
     return True
 
 
+def describe(login):
+    """The choices behind the messages on screen, in words."""
+    text = f"the newest {len(st.session_state['items'])} {'unread ' if login['unread'] else ''}messages in **{login['folder_name']}**"
+    if login["since"] and login["until"]:
+        text += f" from {login['since']:%-d %b %Y} to {login['until']:%-d %b %Y}"
+    elif login["since"]:
+        text += f" since {login['since']:%-d %b %Y}"
+    return text
+
+
 def gmail_controls():
-    """Folder and number of messages, on the results page."""
+    """Which messages to check, on the results page."""
     login = st.session_state["login"]
     st.caption(f"Signed in as {login['address']}")
-    with st.form("again"):
-        left, middle, right = st.columns([2, 3, 1], vertical_alignment="bottom")
-        folder = left.selectbox("Folder", list(FOLDERS), index=list(FOLDERS).index(login["folder"]))
-        count = middle.slider("Newest messages to check", 5, MAX_MESSAGES, login["count"], step=5)
-        submitted = right.form_submit_button("Check again", type="primary")
-    if submitted:
-        check_gmail(login["address"], login["code"], folder, count)
+    names = [shown for shown, _ in login["folders"]]
+    with st.container(border=True):
+        left, middle, right = st.columns([2, 2, 3])
+        folder_name = left.selectbox("Folder or label", names,
+                                     index=names.index(login["folder_name"]) if login["folder_name"] in names else 0)
+        period = middle.selectbox("Time period", list(PERIODS))
+        count = right.slider("Newest messages to check", 5, MAX_MESSAGES, login["count"], step=5)
+        unread_only = st.checkbox("Unread only", value=login["unread"])
+        since = until = None
+        if PERIODS[period] == "custom":
+            chosen = st.date_input("From and to", value=(date.today() - timedelta(days=30), date.today()))
+            if len(chosen) == 2:
+                since, until = chosen
+        elif PERIODS[period]:
+            since = date.today() - timedelta(days=PERIODS[period])
+        if st.button("Check again", type="primary"):
+            folder = dict(login["folders"])[folder_name]
+            check_gmail(login["address"], login["code"], folder, count, unread_only, since, until, folder_name)
     shown = st.session_state["login"]
-    st.write(f"Showing the newest {len(st.session_state['items'])} messages in **{shown['folder']}**.")
+    st.write(f"Showing {describe(shown)}.")
+    found, checked = st.session_state.get("found", 0), len(st.session_state["items"])
+    if found > checked:
+        st.info(f"{found:,} messages match. Only the newest {checked} were checked; raise the number "
+                f"above (up to {MAX_MESSAGES}) to check more.")
 
 
 def start_page():
@@ -154,7 +186,6 @@ def gmail_form():
                                  placeholder="16 letters",
                                  help="Kept in memory only. It is never written to disk.")
         st.markdown(f"[What is an app password, and how do I get one?]({APP_PASSWORD_HELP})")
-        folder = st.selectbox("Folder", list(FOLDERS))
         count = st.slider("Newest messages to check", 5, MAX_MESSAGES, 20, step=5)
         submitted = st.form_submit_button("Check mail", type="primary")
 
@@ -168,7 +199,7 @@ def gmail_form():
             st.error("That is not an app password, which is 16 letters. Do not use your Gmail "
                      "password. Nothing was sent.")
             return
-        if check_gmail(address, code, folder, count):
+        if check_gmail(address, code, "INBOX", count):
             st.rerun()
 
 

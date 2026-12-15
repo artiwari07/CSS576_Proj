@@ -30,7 +30,7 @@ The app asks for an **app password, not your Gmail password**. It is a 16-letter
 1. Turn on [2-Step Verification](https://myaccount.google.com/signinoptions/two-step-verification).
 2. Open [App passwords](https://myaccount.google.com/apppasswords), name it "Spam Checker", and copy the code.
 3. In the app, open **My Gmail**, enter your address and the code, and press **Check mail**.
-4. To check another folder or more messages (up to 200), change them above the results and press **Check again**. **Sign out** makes the app forget your password.
+4. To check another folder or label (All Mail, Spam, your own labels), only unread mail, a time period, or more messages (up to 200), change them above the results and press **Check again**. **Sign out** makes the app forget your password.
 5. When you are done, delete the app password on the same Google page.
 
 Some school and work accounts do not allow app passwords; use a personal Gmail account. Other mail providers are not supported.
