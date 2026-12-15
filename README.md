@@ -51,8 +51,7 @@ Open **Try sample emails**, or **Upload .eml files** (in Gmail: open a message, 
   | Strictest | 0.07 and up | 37.8% | 99.8% |
 
   The default leans towards catching spam, because we judged spam getting through to be worse than a false alarm.
-- A flag is a suggestion. The spam score is not a probability.
-- **Why this score?** changes one of the model's inputs at a time to the value typical of legitimate mail and shows how the score would move. It is a clue, not the model's full reasoning.
+- A flag is a suggestion. Open a message to see the signs that made it look like spam. They are clues, not proof.
 - **This is spam / This is not spam** replaces the verdict for that message only, and the app remembers it. **Undo** removes it. It does not change the model or your mailbox. **Download CSV** saves the list, including your reviews.
 - **Could not check** means the app gave no verdict. Look at that message yourself.
 - Spam can be written to get past the model, so **Not flagged** does not mean safe.
@@ -179,6 +178,7 @@ For unscored messages, show "Could not check this message." Never show a verdict
 
 ### Displaying the result
 
+- **In the app.** Scores are not shown on screen (they are in the CSV download). Flagged messages list their signs of spam in plain words.
 - **Verdict.** The model flags a message when `score >= model.threshold`, and the threshold is 0.11. That low cutoff is deliberate: missed spam was judged worse than false alarms. The app starts there; its slider lets the user choose another cutoff for what is flagged.
 - **Score.** Show it as "spam score 0.87." Don't call it a probability or a confidence. It is not calibrated.
 - **Unusual features.** These are features above the 95th percentile of legitimate training mail. Label them: "These features are unusual compared with legitimate mail. They are not the reasons the model scored this message." The list can be empty for a flagged message, and it can be non-empty for an unflagged one.

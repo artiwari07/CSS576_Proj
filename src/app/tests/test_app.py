@@ -41,9 +41,15 @@ class CheckerTest(unittest.TestCase):
     def test_explanation_does_not_change_the_result(self):
         item = check(Path("examples/legit_plain.eml").read_bytes(), MODEL)
         before = (item["score"], item["verdict"], dict(item["features"]))
-        reasons = explain(item, MODEL)
-        self.assertTrue(any("capital letters" in line for line in reasons))
+        explain(item, MODEL)
         self.assertEqual((item["score"], item["verdict"], item["features"]), before)
+
+    def test_signs_are_plain_words(self):
+        item = check(Path("examples/offer_html.eml").read_bytes(), MODEL)
+        signs = explain(item, MODEL)
+        self.assertTrue(any("sales words" in sign for sign in signs))
+        self.assertTrue(any("capital letters" in sign for sign in signs))
+        self.assertFalse(any("score" in sign or "_" in sign for sign in signs))
 
     def test_link_warning(self):
         self.assertTrue(check(message(links=100), MODEL)["warnings"])

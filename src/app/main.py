@@ -22,6 +22,10 @@ from storage import (delete_review, load_reviews, log_decisions, message_key,  #
 
 LABELS = {"suspected spam": "⚠️ Suspected spam", "not flagged": "✅ Not flagged",
           "could not check": "❔ Could not check"}
+LEVEL_HELP = {"Relaxed": "flags only the clearest spam. Some spam will get through.",
+              "Balanced": "flags less normal mail, and misses a little more spam.",
+              "Default": "catches almost all spam, but also flags quite a lot of normal mail.",
+              "Strictest": "flags the most, including much normal mail."}
 REVIEWED = {"spam": "⚠️ Spam (your review)", "not spam": "✅ Not spam (your review)"}
 MAX_MESSAGES = 200
 APP_PASSWORD_HELP = "https://support.google.com/accounts/answer/185833"
@@ -144,11 +148,9 @@ def gmail_form():
 def sensitivity():
     """The slider. Returns the cutoff: messages scoring at or above it are flagged."""
     level = st.select_slider("How strict should the check be?", list(LEVELS), value="Default")
-    cutoff, legitimate, spam = LEVELS[level]
-    cutoff = model.threshold if cutoff is None else cutoff
-    st.caption(f"Left flags less, right flags more. **{level}** flags scores of {cutoff:.2f} and up. "
-               f"In testing it flagged {legitimate} of legitimate mail and caught {spam} of spam.")
-    return cutoff
+    st.caption(f"**{level}:** {LEVEL_HELP[level]}")
+    cutoff = LEVELS[level][0]
+    return model.threshold if cutoff is None else cutoff
 
 
 def apply_review(item, reviews):
@@ -210,18 +212,17 @@ def toggle(item_id):
 
 def message_list(shown):
     """A list the app draws itself: it keeps the open message when a verdict changes."""
-    widths = [1, 2.8, 0.8, 3, 4.5]
-    for column, title in zip(st.columns(widths), ["", "Verdict", "Score", "From", "Subject"]):
+    widths = [1, 2.8, 3.2, 5]
+    for column, title in zip(st.columns(widths), ["", "Verdict", "From", "Subject"]):
         column.caption(title)
     with st.container(height=420):
         for item in shown:
             opened = item["id"] == st.session_state["selected"]
-            open_, verdict, score, sender, subject = st.columns(widths, vertical_alignment="center")
+            open_, verdict, sender, subject = st.columns(widths, vertical_alignment="center")
             open_.button("Close" if opened else "Open", key=f"row-{st.session_state['batch']}-{item['id']}",
                          type="primary" if opened else "secondary", on_click=toggle, args=(item["id"],))
             text = label(item) + (" · many links" if item["warnings"] else "")
             verdict.write(f"**{text}**" if opened else text)
-            score.text("" if item["score"] is None else f"{item['score']:.2f}")
             sender.text(shorten(item["sender"]))  # text from the mail: never rendered as markdown
             subject.text(shorten(item["subject"]))
 
@@ -238,6 +239,23 @@ def as_csv(shown):
     return table.to_csv(index=False).encode("utf-8-sig")
 
 
+def why(item):
+    """Plain reasons for the app's own verdict, whatever the user has marked since."""
+    if item["app_verdict"] != "suspected spam":
+        st.markdown("**Why wasn't this flagged?**")
+        st.write("We did not find enough signs of spam. Stay careful with links you did not expect.")
+        return
+    st.markdown("**Why was this flagged?**")
+    signs = explain(item, model)
+    for sign in signs:
+        st.markdown(f"- {sign}")
+    if signs:
+        st.caption("These are clues, not proof. Check the sender before you decide.")
+    else:
+        st.write("It looks like spam overall, but we can't point to one clear reason. Check the sender "
+                 "and any links before you trust it.")
+
+
 def detail(item):
     st.divider()
     st.subheader(label(item))
@@ -250,28 +268,13 @@ def detail(item):
 
     for warning in item["warnings"]:
         st.warning(warning)
-    st.write(f"Spam score **{item['score']:.2f}** on a 0 to 1 scale. At this setting, messages at "
-             f"{item['threshold']:.2f} or above are flagged. The score is not a probability.")
-    st.markdown("**Why this score?**")
-    reasons = explain(item, model)
-    for line in reasons:
-        st.markdown(f"- {line}")
-    if not reasons:
-        st.write("No single feature explains this score. It comes from the features taken together.")
-    st.caption("Each line changes one feature and scores the message again. It is a clue, not the "
-               "model's full reasoning.")
-    if item["unusual"]:
-        st.write("These features are unusual compared with legitimate mail. They are not the reasons "
-                 "the model scored this message.")
-        for line in item["unusual"]:
-            st.markdown(f"- {line}")
+    why(item)
 
     with st.expander("Message text"):
         st.text(item["preview"] or "(no readable text)")
 
     if item["review"]:
-        st.success(f"You marked this as {item['review']}. The app said {item['app_verdict']}. "
-                   "This does not change the model or your mailbox.")
+        st.success(f"You marked this as {item['review']}.")
         if st.button("Undo"):
             delete_review(item["raw"])
             st.rerun()
@@ -294,7 +297,7 @@ st.caption("Flags suspected spam. Runs on this computer. Nothing is moved, delet
 try:
     model = get_model()
 except Exception as exc:
-    st.error(f"The model could not be loaded: {exc}")
+    st.error(f"The spam checker could not start: {exc}")
     st.stop()
 
 if st.session_state.get("items"):
