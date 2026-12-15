@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pandas as pd
+
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(ROOT / "src" / "app"), str(ROOT / "src")]
 os.chdir(ROOT)
@@ -15,7 +17,7 @@ os.chdir(ROOT)
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 import imap_fetch  # noqa: E402
-from checker import check  # noqa: E402
+from checker import LEVELS, check  # noqa: E402
 from model_api import load_model, score_bytes  # noqa: E402
 
 MODEL = load_model()
@@ -39,6 +41,15 @@ class CheckerTest(unittest.TestCase):
     def test_link_warning(self):
         self.assertTrue(check(message(links=100), MODEL)["warnings"])
         self.assertFalse(check(message(links=3), MODEL)["warnings"])
+
+
+class LevelTest(unittest.TestCase):
+    def test_slider_numbers_match_the_test_predictions(self):
+        d = pd.read_csv("results/test_predictions.csv")
+        for cutoff, legitimate, spam in LEVELS.values():
+            flagged = d.spam_score >= (MODEL.threshold if cutoff is None else cutoff)
+            self.assertEqual(f"{flagged[d.label == 'ham'].mean():.1%}", legitimate)
+            self.assertEqual(f"{flagged[d.label == 'spam'].mean():.1%}", spam)
 
 
 class FakeGmail:
@@ -93,18 +104,48 @@ class UiTest(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
-    def test_samples_then_correction(self):
-        app = AppTest.from_file(str(ROOT / "src" / "app" / "main.py"), default_timeout=30).run()
-        app.sidebar.radio[0].set_value("Sample emails").run()
-        app.sidebar.button[0].click().run()
+    def start(self):
+        return AppTest.from_file(str(ROOT / "src" / "app" / "main.py"), default_timeout=30).run()
+
+    def click(self, app, label):
+        next(b for b in app.button if b.label == label).click().run()
         self.assertFalse(app.exception)
-        self.assertEqual(app.metric[0].value, "3")
-        next(b for b in app.button if b.label == "This is spam").click().run()
-        self.assertFalse(app.exception)
+
+    def test_samples_slider_then_correction(self):
+        app = self.start()
+        self.click(app, "Check samples")
+        self.assertEqual([m.value for m in app.metric[:2]], ["3", "1"])
+        app.select_slider[0].set_value("Strictest").run()
+        self.assertEqual(app.metric[1].value, "2")
+        self.click(app, "This is spam")
         con = sqlite3.connect(self.db)
         self.addCleanup(con.close)
         self.assertEqual(con.execute("SELECT COUNT(*) FROM decisions").fetchone()[0], 3)
-        self.assertEqual(con.execute("SELECT user_label FROM corrections").fetchall(), [("spam",)])
+        self.assertEqual(con.execute("SELECT user_label, threshold FROM corrections").fetchall(),
+                         [("spam", 0.07)])
+
+    @mock.patch("imaplib.IMAP4_SSL", FakeGmail)
+    def test_check_another_folder_without_signing_in_again(self):
+        app = self.start()
+        app.text_input[0].input("a@gmail.com")
+        app.text_input[1].input("abcd efgh ijkl mnop")
+        self.click(app, "Check mail")
+        app.select_slider[0].set_value("Relaxed").run()
+        next(s for s in app.selectbox if s.label == "Folder").set_value("Spam")
+        self.click(app, "Check again")
+        self.assertIn(("select", '"[Gmail]/Spam"', True), FakeGmail.calls)
+        self.assertEqual(app.select_slider[0].value, "Relaxed")
+        self.click(app, "Sign out")
+        self.assertNotIn("login", app.session_state)
+
+    def test_normal_password_is_never_sent(self):
+        with mock.patch("imaplib.IMAP4_SSL") as server:
+            app = self.start()
+            app.text_input[0].input("a@gmail.com")
+            app.text_input[1].input("MyRealPassw0rd!")
+            self.click(app, "Check mail")
+            self.assertIn("not an app password", app.error[0].value)
+            server.assert_not_called()
 
 
 if __name__ == "__main__":

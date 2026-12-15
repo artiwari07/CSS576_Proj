@@ -14,14 +14,15 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))  # for model_api.py and features.py
 os.chdir(ROOT)  # model_api.py opens models/ by relative path
 
-from checker import check  # noqa: E402
+from checker import LEVELS, apply_cutoff, check  # noqa: E402
 from imap_fetch import FOLDERS, MailError, fetch_recent  # noqa: E402
 from model_api import load_model  # noqa: E402
 from storage import log_decisions, record_correction  # noqa: E402
 
 LABELS = {"suspected spam": "⚠️ Suspected spam", "not flagged": "✅ Not flagged",
           "could not check": "❔ Could not check"}
-GMAIL, UPLOAD, SAMPLES = "My Gmail", "Upload .eml files", "Sample emails"
+MAX_MESSAGES = 200
+APP_PASSWORD_HELP = "https://support.google.com/accounts/answer/185833"
 
 
 @st.cache_resource
@@ -41,77 +42,128 @@ def run_check(messages, source, started):
 
 
 def clear_results():
-    for key in ("items", "source", "seconds", "corrected"):
+    for key in ("items", "source", "seconds", "corrected", "login"):
         st.session_state.pop(key, None)
 
 
-def sidebar():
-    with st.sidebar:
-        st.header("Check mail")
-        source = st.radio("Where is the mail?", [GMAIL, UPLOAD, SAMPLES])
-        if source == GMAIL:
+def check_gmail(address, code, folder, count):
+    """Fetch and score. On success, remember the sign-in for this session and return True."""
+    started = time.perf_counter()
+    try:
+        with st.spinner("Reading your mail..."):
+            messages = fetch_recent(address, code, folder, count)
+    except MailError as exc:
+        st.error(str(exc))
+        return False
+    if not messages:
+        st.info(f"The {folder} folder is empty.")
+        return False
+    run_check(messages, "gmail", started)
+    # Held in memory only, so that checking again does not need the app password a second time.
+    st.session_state["login"] = {"address": address, "code": code, "folder": folder, "count": count}
+    return True
+
+
+def gmail_controls():
+    """Folder and number of messages, on the results page."""
+    login = st.session_state["login"]
+    st.caption(f"Signed in as {login['address']}")
+    with st.form("again"):
+        left, middle, right = st.columns([2, 3, 1], vertical_alignment="bottom")
+        folder = left.selectbox("Folder", list(FOLDERS), index=list(FOLDERS).index(login["folder"]))
+        count = middle.slider("Newest messages to check", 5, MAX_MESSAGES, login["count"], step=5)
+        submitted = right.form_submit_button("Check again", type="primary")
+    if submitted:
+        check_gmail(login["address"], login["code"], folder, count)
+    shown = st.session_state["login"]
+    st.write(f"Showing the newest {len(st.session_state['items'])} messages in **{shown['folder']}**.")
+
+
+def start_page():
+    """Choose where the mail comes from. Shown until there are results."""
+    gmail, upload, samples = st.tabs(["My Gmail", "Upload .eml files", "Try sample emails"])
+    with gmail:
+        form, steps = st.columns([3, 2], gap="large")
+        with steps:
+            st.markdown(
+                "**First time? Create an app password**\n\n"
+                "An app password is a 16-letter code that Google makes for one app. "
+                "**It is not your Gmail password.**\n\n"
+                "1. Turn on [2-Step Verification](https://myaccount.google.com/signinoptions/two-step-verification).\n"
+                "2. Open [App passwords](https://myaccount.google.com/apppasswords), type a name such as "
+                "*Spam check*, and copy the code.\n"
+                "3. Paste it into the form.\n\n"
+                "It can access your whole mailbox. This app only reads. Delete it on the same page "
+                "when you are done. Some school and work accounts do not allow app passwords.")
+        with form:
             gmail_form()
-        elif source == UPLOAD:
-            files = st.file_uploader("Email files (.eml)", type=["eml"], accept_multiple_files=True)
-            if st.button("Check files", type="primary", disabled=not files):
-                started = time.perf_counter()
-                run_check([(f.name, f.getvalue()) for f in files], "upload", started)
-        else:
-            st.caption("Made-up example messages. No sign-in needed.")
-            if st.button("Check samples", type="primary"):
-                started = time.perf_counter()
-                run_check([(p.name, p.read_bytes()) for p in sorted(Path("examples").glob("*.eml"))],
-                          "samples", started)
-        if st.session_state.get("items"):
-            st.button("Clear results", on_click=clear_results)
+    with upload:
+        files = st.file_uploader("Email files (.eml)", type=["eml"], accept_multiple_files=True)
+        st.caption("In Gmail: open a message, then ⋮ > Download message.")
+        if st.button("Check files", type="primary", disabled=not files):
+            started = time.perf_counter()
+            run_check([(f.name, f.getvalue()) for f in files], "upload", started)
+            st.rerun()
+    with samples:
+        st.write("Made-up example messages. No sign-in needed.")
+        if st.button("Check samples", type="primary"):
+            started = time.perf_counter()
+            run_check([(p.name, p.read_bytes()) for p in sorted(Path("examples").glob("*.eml"))],
+                      "samples", started)
+            st.rerun()
 
 
 def gmail_form():
     with st.form("gmail"):
         address = st.text_input("Gmail address")
-        password = st.text_input("App password", type="password",
+        password = st.text_input("App password (not your Gmail password)", type="password",
+                                 placeholder="16 letters",
                                  help="Kept in memory only. It is never written to disk.")
+        st.markdown(f"[What is an app password, and how do I get one?]({APP_PASSWORD_HELP})")
         folder = st.selectbox("Folder", list(FOLDERS))
-        count = st.slider("Newest messages to check", 5, 100, 20, step=5)
+        count = st.slider("Newest messages to check", 5, MAX_MESSAGES, 20, step=5)
         submitted = st.form_submit_button("Check mail", type="primary")
 
-    with st.expander("How to get an app password"):
-        st.markdown(
-            "1. Turn on [2-Step Verification](https://myaccount.google.com/signinoptions/two-step-verification).\n"
-            "2. Open [App passwords](https://myaccount.google.com/apppasswords), type a name such as "
-            "*Spam check*, and copy the 16-character code.\n"
-            "3. Paste it above.\n\n"
-            "An app password can access your whole mailbox. This app only reads. "
-            "Delete the app password on the same page when you are done.\n\n"
-            "Some school and work accounts do not allow app passwords.")
-
     if submitted:
-        if not address or not password:
+        code = "".join(password.split())
+        if not address or not code:
             st.error("Enter your Gmail address and an app password.")
             return
-        clear_results()
-        started = time.perf_counter()
-        try:
-            with st.spinner("Reading your mail..."):
-                messages = fetch_recent(address, password, folder, count)
-        except MailError as exc:
-            st.error(str(exc))
+        # A normal password typed by mistake is stopped here and never sent.
+        if not (len(code) == 16 and code.isascii() and code.isalpha()):
+            st.error("That is not an app password, which is 16 letters. Do not use your Gmail "
+                     "password. Nothing was sent.")
             return
-        if not messages:
-            st.info(f"The {folder} folder is empty.")
-            return
-        run_check(messages, "gmail", started)
+        if check_gmail(address, code, folder, count):
+            st.rerun()
 
 
-def results(items):
+def sensitivity():
+    """The slider. Returns the cutoff: messages scoring at or above it are flagged."""
+    level = st.select_slider("How strict should the check be?", list(LEVELS), value="Default")
+    cutoff, legitimate, spam = LEVELS[level]
+    cutoff = model.threshold if cutoff is None else cutoff
+    st.caption(f"Left flags less, right flags more. **{level}** flags scores of {cutoff:.2f} and up. "
+               f"In testing it flagged {legitimate} of legitimate mail and caught {spam} of spam.")
+    return cutoff
+
+
+def results():
+    if st.session_state["source"] == "gmail":
+        st.button("Sign out", on_click=clear_results)
+        gmail_controls()  # may replace the items, so they are read after this
+    else:
+        st.button("← Check other mail", on_click=clear_results)
+    cutoff = sensitivity()
+    items = [apply_cutoff(i, cutoff, model) for i in st.session_state["items"]]
     verdicts = [i["verdict"] for i in items]
     cols = st.columns(4)
     cols[0].metric("Checked", len(items))
     cols[1].metric("Suspected spam", verdicts.count("suspected spam"))
     cols[2].metric("Not flagged", verdicts.count("not flagged"))
     cols[3].metric("Could not check", verdicts.count("could not check"))
-    st.caption(f"Took {st.session_state['seconds']:.2f} s. In testing, about 1 in 4 legitimate messages "
-               "was flagged, so look at a flagged message before acting on it.")
+    st.caption(f"Took {st.session_state['seconds']:.2f} s. A flag can be wrong, so look at a flagged "
+               "message before acting on it.")
 
     only = st.checkbox("Show only suspected spam and unchecked messages")
     shown = [i for i in items if not only or i["verdict"] != "not flagged"]
@@ -124,7 +176,7 @@ def results(items):
                            "From": i["sender"], "Subject": i["subject"],
                            "Note": "Many links" if i["warnings"] else ""} for i in shown])
     event = st.dataframe(table, hide_index=True, width="stretch", on_select="rerun",
-                         selection_mode="single-row", key=f"table-{st.session_state['batch']}-{only}",
+                         selection_mode="single-row", key=f"table-{st.session_state['batch']}-{only}-{cutoff}",
                          column_config={"Spam score": st.column_config.NumberColumn(format="%.2f")})
     st.caption("Select a row with the box on its left to see the message.")
     rows = event.selection.rows
@@ -143,8 +195,8 @@ def detail(item):
 
     for warning in item["warnings"]:
         st.warning(warning)
-    st.write(f"Spam score **{item['score']:.2f}** on a 0 to 1 scale. Messages at {model.threshold} "
-             "or above are flagged. The score is not a probability.")
+    st.write(f"Spam score **{item['score']:.2f}** on a 0 to 1 scale. At this setting, messages at "
+             f"{item['threshold']:.2f} or above are flagged. The score is not a probability.")
     if item["unusual"]:
         st.write("These features are unusual compared with legitimate mail. They are not the reasons "
                  "the model scored this message.")
@@ -180,9 +232,7 @@ except Exception as exc:
     st.error(f"The model could not be loaded: {exc}")
     st.stop()
 
-sidebar()
 if st.session_state.get("items"):
-    results(st.session_state["items"])
+    results()
 else:
-    st.info("Choose where the mail is in the sidebar. To try the app without signing in, "
-            "pick **Sample emails**.")
+    start_page()

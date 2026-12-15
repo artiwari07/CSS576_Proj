@@ -49,5 +49,5 @@ def record_correction(item, user_label, model):
         con.execute(
             "INSERT INTO corrections (created_utc, message_key, model_version, threshold, score, "
             "predicted, user_label, features_json) VALUES (?,?,?,?,?,?,?,?)",
-            (_now(), _key(item["raw"]), model.version, model.threshold, item["score"],
+            (_now(), _key(item["raw"]), model.version, item["threshold"], item["score"],
              item["verdict"], user_label, json.dumps(item["features"])))
