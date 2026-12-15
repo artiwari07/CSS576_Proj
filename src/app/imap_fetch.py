@@ -7,6 +7,8 @@ HOST = "imap.gmail.com"
 PORT = 993
 TIMEOUT_SECONDS = 30
 MAX_BYTES = 10 * 1024 * 1024  # larger messages are not downloaded
+BATCH_MESSAGES = 25  # messages per request ...
+BATCH_BYTES = 30 * 1024 * 1024  # ... or this much data, whichever comes first
 FOLDERS = {"Inbox": "INBOX", "Spam": '"[Gmail]/Spam"'}
 
 
@@ -14,8 +16,10 @@ class MailError(Exception):
     """An error with a message that is safe and useful to show to the user."""
 
 
-def fetch_recent(address, app_password, folder="Inbox", count=20):
-    """Return the newest messages first as (id, raw bytes). raw is None if the message is too large."""
+def fetch_recent(address, app_password, folder="Inbox", count=20, progress=None):
+    """Return the newest messages first as (id, raw bytes). raw is None if the message is too large.
+
+    progress, if given, is called as progress(done, total) while messages are downloaded."""
     # Gmail shows app passwords in groups of four; the spaces are not part of the password.
     password = "".join(app_password.split())
     try:
@@ -39,7 +43,8 @@ def fetch_recent(address, app_password, folder="Inbox", count=20):
             raise MailError(f"Could not open the {folder} folder.")
         _, data = mailbox.search(None, "ALL")
         ids = data[0].split()[-count:]
-        return [(i.decode(), _fetch_one(mailbox, i)) for i in reversed(ids)]
+        found = _fetch_many(mailbox, ids, progress)
+        return [(i.decode(), found[i]) for i in reversed(ids)]
     except (imaplib.IMAP4.error, OSError):
         raise MailError("The connection to Gmail failed while reading mail. Try again.")
     finally:
@@ -49,11 +54,54 @@ def fetch_recent(address, app_password, folder="Inbox", count=20):
             pass
 
 
-def _fetch_one(mailbox, msg_id):
-    _, response = mailbox.fetch(msg_id, "(RFC822.SIZE)")
-    size = re.search(rb"RFC822\.SIZE (\d+)", response[0])
-    if size and int(size.group(1)) > MAX_BYTES:
-        return None
-    # BODY.PEEK leaves the message unread.
-    _, response = mailbox.fetch(msg_id, "(BODY.PEEK[])")
-    return next((part[1] for part in response if isinstance(part, tuple)), None)
+def _fetch_many(mailbox, ids, progress):
+    """Download in a few large requests instead of two per message: asking Gmail is the slow part."""
+    sizes = _sizes(mailbox, ids)
+    found = {i: None for i in ids}  # None stays for messages that are too large
+    wanted = [i for i in ids if sizes.get(i, 0) <= MAX_BYTES]
+    done = len(ids) - len(wanted)
+    for batch in _batches(wanted, sizes):
+        found.update(_bodies(mailbox, batch))
+        done += len(batch)
+        if progress:
+            progress(done, len(ids))
+    return found
+
+
+def _sizes(mailbox, ids):
+    _, response = mailbox.fetch(b",".join(ids).decode(), "(RFC822.SIZE)")
+    sizes = {}
+    for line in response:
+        line = line[0] if isinstance(line, tuple) else line
+        match = re.match(rb"\s*(\d+) \(.*RFC822\.SIZE (\d+)", line or b"")
+        if match:
+            sizes[match.group(1)] = int(match.group(2))
+    return sizes
+
+
+def _batches(ids, sizes):
+    batch, total = [], 0
+    for i in ids:
+        if batch and (len(batch) >= BATCH_MESSAGES or total + sizes.get(i, 0) > BATCH_BYTES):
+            yield batch
+            batch, total = [], 0
+        batch.append(i)
+        total += sizes.get(i, 0)
+    if batch:
+        yield batch
+
+
+def _bodies(mailbox, batch):
+    # BODY.PEEK leaves the messages unread.
+    _, response = mailbox.fetch(b",".join(batch).decode(), "(BODY.PEEK[])")
+    found = {}
+    for part in response:
+        if isinstance(part, tuple):
+            number = re.match(rb"\s*(\d+) ", part[0])
+            if number:
+                found[number.group(1)] = part[1]
+    for i in batch:  # anything the batch did not return is asked for on its own
+        if i not in found:
+            _, response = mailbox.fetch(i.decode(), "(BODY.PEEK[])")
+            found[i] = next((part[1] for part in response if isinstance(part, tuple)), None)
+    return found

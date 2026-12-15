@@ -24,9 +24,9 @@ from model_api import load_model, score_bytes  # noqa: E402
 MODEL = load_model()
 
 
-def message(links=0):
+def message(links=0, number=""):
     urls = " ".join(f"https://example.com/{i}" for i in range(links))
-    return f"From: a@example.com\nSubject: hi\n\nHello {urls}".encode()
+    return f"From: a@example.com\nSubject: hi {number}\n\nHello {urls}".encode()
 
 
 class CheckerTest(unittest.TestCase):
@@ -86,8 +86,9 @@ class LevelTest(unittest.TestCase):
 
 
 class FakeGmail:
-    """Stands in for imaplib.IMAP4_SSL and records what the app asked for."""
+    """Stands in for imaplib.IMAP4_SSL and records what the app asked for. Messages 1 to 7 exist; 2 is too large."""
     calls = []
+    forget = set()  # messages left out of a batch answer
 
     def __init__(self, host, port, ssl_context=None, timeout=None):
         FakeGmail.calls = [("connect", host, ssl_context.verify_mode, ssl_context.check_hostname)]
@@ -98,17 +99,22 @@ class FakeGmail:
 
     def select(self, folder, readonly=False):
         self.calls.append(("select", folder, readonly))
-        return "OK", [b"2"]
+        return "OK", [b"7"]
 
     def search(self, *args):
-        return "OK", [b"1 2"]
+        return "OK", [b"1 2 3 4 5 6 7"]
 
-    def fetch(self, msg_id, query):
-        self.calls.append(("fetch", msg_id, query))
+    def fetch(self, message_set, query):
+        self.calls.append(("fetch", message_set, query))
+        numbers = message_set.split(",")
         if query == "(RFC822.SIZE)":
-            size = imap_fetch.MAX_BYTES + 1 if msg_id == b"2" else 50
-            return "OK", [b"%s (RFC822.SIZE %d)" % (msg_id, size)]
-        return "OK", [(b"header", message()), b")"]
+            return "OK", [b"%s (RFC822.SIZE %d)" % (
+                n.encode(), imap_fetch.MAX_BYTES + 1 if n == "2" else 50) for n in numbers]
+        answer = []
+        for n in numbers:
+            if n not in self.forget or len(numbers) == 1:
+                answer += [(b"%s (BODY[] {%d}" % (n.encode(), len(message())), message(number=n)), b")"]
+        return "OK", answer
 
     def logout(self):
         pass
@@ -116,12 +122,31 @@ class FakeGmail:
 
 @mock.patch("imaplib.IMAP4_SSL", FakeGmail)
 class FetchTest(unittest.TestCase):
+    def setUp(self):
+        FakeGmail.forget = set()
+
     def test_read_only_newest_first_and_skips_large(self):
         out = imap_fetch.fetch_recent("a@gmail.com", "abcd efgh ijkl mnop")
-        self.assertEqual(out, [("2", None), ("1", message())])
+        expected = [(str(n), None if n == 2 else message(number=str(n))) for n in range(7, 0, -1)]
+        self.assertEqual(out, expected)
         self.assertEqual(FakeGmail.calls[0][2:], (2, True))  # certificate and host name verified
         self.assertIn(("select", "INBOX", True), FakeGmail.calls)
-        self.assertNotIn(("fetch", b"2", "(BODY.PEEK[])"), FakeGmail.calls)
+        bodies = [call for call in FakeGmail.calls if call[0] == "fetch" and call[2] == "(BODY.PEEK[])"]
+        self.assertEqual([call[1] for call in bodies], ["1,3,4,5,6,7"])  # the large message is not downloaded
+
+    def test_few_requests_and_progress(self):
+        with mock.patch.object(imap_fetch, "BATCH_MESSAGES", 2):
+            seen = []
+            imap_fetch.fetch_recent("a@gmail.com", "abcdefghijklmnop", progress=lambda *a: seen.append(a))
+        fetches = [call for call in FakeGmail.calls if call[0] == "fetch"]
+        self.assertEqual(len(fetches), 1 + 3)  # one for the sizes, then three batches of at most two
+        self.assertEqual(seen, [(3, 7), (5, 7), (7, 7)])
+
+    def test_message_missing_from_a_batch_is_asked_for_on_its_own(self):
+        FakeGmail.forget = {"4"}
+        out = dict(imap_fetch.fetch_recent("a@gmail.com", "abcdefghijklmnop"))
+        self.assertEqual(out["4"], message(number="4"))
+        self.assertIn(("fetch", b"4".decode(), "(BODY.PEEK[])"), FakeGmail.calls)
 
     def test_wrong_password(self):
         with self.assertRaisesRegex(imap_fetch.MailError, "app password"):
