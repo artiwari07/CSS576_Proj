@@ -37,7 +37,10 @@ Some school and work accounts do not allow app passwords; use a personal Gmail a
 
 ### Try it without signing in
 
-Open **Demo (no sign-in)** to run 3 made-up emails, or **Upload .eml files** (in Gmail: open a message, then ⋮ > Download message).
+Open **Demo (no sign-in)** to run 3 made-up emails, or **Upload mail files (no sign-in)** to check saved mail. The newest 200 emails are checked, from files of up to 200 MB each:
+
+- One email (`.eml`): in Gmail, open it, then ⋮ > Download message.
+- Many emails (`.mbox`): export with [Google Takeout](https://takeout.google.com) (select only Mail, then unzip), or in Apple Mail use Mailbox > Export Mailbox and pick the file named `mbox` inside the exported folder.
 
 ### Reading the results
 

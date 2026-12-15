@@ -1,6 +1,6 @@
 [server]
 address = "localhost"       # only this computer can open the app
-maxUploadSize = 10          # MB per file
+maxUploadSize = 200         # MB per file; a mailbox export can be large
 fileWatcherType = "none"
 showEmailPrompt = false
 
