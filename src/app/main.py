@@ -58,12 +58,16 @@ def clear_results():
 def check_gmail(address, code, folder, count):
     """Fetch and score. On success, remember the sign-in for this session and return True."""
     started = time.perf_counter()
+    bar = st.progress(0, text="Connecting to Gmail...")
     try:
-        with st.spinner("Reading your mail..."):
-            messages = fetch_recent(address, code, folder, count)
+        messages = fetch_recent(address, code, folder, count,
+                                progress=lambda done, total: bar.progress(done / total,
+                                                                          text=f"Downloaded {done} of {total}"))
     except MailError as exc:
         st.error(str(exc))
         return False
+    finally:
+        bar.empty()
     if not messages:
         st.info(f"The {folder} folder is empty.")
         return False
